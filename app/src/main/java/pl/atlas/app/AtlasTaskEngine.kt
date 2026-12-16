@@ -8,7 +8,7 @@ import java.util.UUID
 /** Bounded multi-agent execution with shared task context and durable, secret-free journal. */
 class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
     private val journal = AtlasTaskJournal(context.applicationContext)
-    private val memory = AtlasMemoryStore(context.applicationContext)
+    private val memory = AtlasMemoryStore(context.applicationContext)\n\n    fun recentTasks(limit: Int = 20) = journal.recent(limit)\n    fun memoryCount(): Int = memory.count()\n    fun clearMemory(): Boolean = memory.clear()
 
     fun execute(apiKey: String, model: String, conversation: List<Pair<String, String>>, onProgress: (String) -> Unit): String {
         val request = conversation.lastOrNull { it.first == "user" }?.second ?: return "Nie otrzymałem polecenia."
