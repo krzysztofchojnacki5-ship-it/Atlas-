@@ -176,8 +176,8 @@ class AtlasTaskJournal(context: Context) {
         val old = try { JSONArray(prefs.getString("entries", "[]")) } catch (_: Exception) { JSONArray() }
         val next = JSONArray()
         for (i in maxOf(0, old.length() - 48) until old.length()) next.put(old.getJSONObject(i))
-        next.put(JSONObject().put("id", id).put("request", request.take(240))
-            .put("state", state).put("detail", detail.take(300)).put("updatedAt", System.currentTimeMillis()))
+        next.put(JSONObject().put("id", id).put("request", AtlasPrivacy.redact(request).take(240))
+            .put("state", state).put("detail", AtlasPrivacy.redact(detail).take(300)).put("updatedAt", System.currentTimeMillis()))
         prefs.edit().putString("entries", next.toString()).commit()
     }
 

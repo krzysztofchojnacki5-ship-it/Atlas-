@@ -16,12 +16,12 @@ class AtlasMemoryStore(context: Context) {
     fun remember(request: String, summary: String) = synchronized(lock) {
         if (request.isBlank() || summary.isBlank()) return@synchronized
         val old = readAll()
-        val normalized = request.trim().take(180)
+        val normalized = AtlasPrivacy.redact(request.trim()).take(180)
         val duplicate = old.indexOfFirst { it.optString("request").equals(normalized, ignoreCase = true) }
         if (duplicate >= 0) old.removeAt(duplicate)
         old.add(JSONObject()
             .put("request", normalized)
-            .put("summary", summary.trim().take(1800))
+            .put("summary", AtlasPrivacy.redact(summary.trim()).take(1800))
             .put("savedAt", System.currentTimeMillis()))
         while (old.size > MAX_ITEMS) old.removeAt(0)
         val array = JSONArray()
