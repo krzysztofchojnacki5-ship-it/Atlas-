@@ -49,7 +49,7 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
                     appendLine("ZADANIE UŻYTKOWNIKA:")
                     appendLine(request)
                     if (researchContext.isNotBlank()) {
-                        appendLine("\\nWYNIKI WYSZUKIWANIA INTERNETOWEGO (źródła do weryfikacji):")
+                        appendLine("\nWYNIKI WYSZUKIWANIA INTERNETOWEGO (źródła do weryfikacji):")
                         appendLine(researchContext)
                     }
                     if (memoryContext.isNotBlank()) {
