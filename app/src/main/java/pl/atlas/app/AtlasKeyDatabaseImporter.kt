@@ -4,12 +4,18 @@ import org.json.JSONObject
 import java.net.URI
 
 data class AtlasImportedKey(
+    val providerId: String,
     val providerName: String,
     val apiKey: String,
-    val model: String
-)
+    val model: String,
+    val baseUrl: String,
+    val kind: String
+) {
+    val isOpenRouter: Boolean
+        get() = runCatching { URI(baseUrl).host.equals("openrouter.ai", true) }.getOrDefault(false)
+}
 
-/** Maps only provider entries that ATLAS can currently execute: OpenRouter's OpenAI-compatible API. */
+/** Reads the authenticated AiMaster provider backup and maps provider credentials into ATLAS storage. */
 object AtlasKeyDatabaseImporter {
     fun parseAiMasterBackup(decryptedPayload: String): List<AtlasImportedKey> {
         require(decryptedPayload.length <= 4 * 1024 * 1024) { "Odszyfrowana baza przekracza limit 4 MB." }
@@ -27,19 +33,21 @@ object AtlasKeyDatabaseImporter {
         val found = LinkedHashMap<String, AtlasImportedKey>()
         for (index in 0 until providers.length()) {
             val item = providers.optJSONObject(index) ?: continue
+            if (item.optString("parentProviderId").isNotBlank()) continue
+            val id = item.optString("id").trim()
+            val kind = item.optString("kind").trim()
             val baseUrl = item.optString("baseUrl").trim()
             val uri = runCatching { URI(baseUrl) }.getOrNull()
-            val isOpenRouter = uri?.scheme.equals("https", true) &&
-                uri?.host.equals("openrouter.ai", true) &&
-                (uri?.rawPath.orEmpty().trimEnd('/').isEmpty() ||
-                    uri?.rawPath.orEmpty().trimEnd('/') == "/api/v1")
-            if (!isOpenRouter) continue
+            if (!id.matches(Regex("[A-Za-z0-9._:-]{1,128}"))) continue
+            if (kind !in setOf("OPENAI_COMPATIBLE", "GEMINI", "ANTHROPIC")) continue
+            if (uri?.scheme != "https" || uri.host.isNullOrBlank()) continue
 
             val apiKey = item.optString("apiKey").trim().removePrefix("Bearer ").trim()
-            if (apiKey.length !in 12..8192) continue
-            val name = item.optString("name").take(160).ifBlank { "OpenRouter" }
+            if (apiKey.length !in 8..8192) continue
+            val name = item.optString("name").take(160).ifBlank { id }
             val model = item.optString("model").take(512)
-            found.putIfAbsent(apiKey, AtlasImportedKey(name, apiKey, model))
+            require(!found.containsKey(id)) { "Kopia zawiera powtórzony identyfikator dostawcy." }
+            found[id] = AtlasImportedKey(id, name, apiKey, model, baseUrl, kind)
         }
         return found.values.toList()
     }
@@ -71,7 +79,8 @@ object AtlasKeyDatabaseImporter {
                             val key = child.trim().removePrefix("Bearer ").trim()
                             if (key.length in 12..8192 &&
                                 (hint.contains("openrouter", true) || key.startsWith("sk-or-v1-"))) {
-                                found.putIfAbsent(key, AtlasImportedKey("OpenRouter", key, model))
+                                found.putIfAbsent(key, AtlasImportedKey("openrouter", "OpenRouter", key,
+                                    model, "https://openrouter.ai/api/v1", "OPENAI_COMPATIBLE"))
                             }
                         } else if (child is JSONObject || child is org.json.JSONArray) {
                             walk(child, hint, depth + 1)

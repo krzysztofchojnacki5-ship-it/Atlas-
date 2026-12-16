@@ -108,7 +108,7 @@ class MainActivity : Activity() {
             }
             startActivityForResult(picker, importRequestCode)
         })
-        root.addView(text("Import zaszyfrowanej kopii AiMaster: wybierz plik eksportu i podaj hasło ustawione podczas eksportu. Klucze są odszyfrowywane lokalnie i ponownie szyfrowane kluczem Android Keystore ATLAS.", 12f))
+        root.addView(text("Import zaszyfrowanej kopii AiMaster: ATLAS wczytuje wszystkie klucze z profili dostawców, a klucz OpenRouter ustawia jako aktywny dla bieżącego czatu.", 12f))
         root.addView(button("POBIERZ LISTĘ DARMOWYCH MODELI") {
             val secret = keys.read("openrouter")
             if (secret.isNullOrBlank()) { Toast.makeText(this,"Najpierw wpisz klucz API.",Toast.LENGTH_SHORT).show(); return@button }
@@ -220,16 +220,18 @@ class MainActivity : Activity() {
 
     private fun showImportCandidates(candidates: List<AtlasImportedKey>) {
         if (candidates.isEmpty()) {
-            showImportError("Kopia AiMaster została odczytana, ale nie zawiera profilu OpenRouter. Ta wersja ATLAS korzysta obecnie z OpenRouter; inne endpointy AiMaster nie zostaną zaimportowane ani zmienione.")
+            showImportError("Nie znaleziono kluczy API w obsługiwanych profilach AiMaster.")
             return
         }
-        val labels = candidates.mapIndexed { index, item ->
-            "${index + 1}. ${item.providerName}" +
-                (item.model.takeIf { it.isNotBlank() }?.let { " • model: $it" } ?: "")
-        }.toTypedArray()
+        val openRouterCount = candidates.count { it.isOpenRouter }
+        val details = candidates.joinToString("\n") { item ->
+            "• ${item.providerName} (${item.kind})" +
+                if (item.model.isNotBlank()) " — ${item.model}" else ""
+        }
         AlertDialog.Builder(this)
-            .setTitle("Profile OpenRouter znalezione w AiMaster")
-            .setItems(labels) { _, which -> confirmImport(candidates[which]) }
+            .setTitle("Znaleziono ${candidates.size} kluczy dostawców")
+            .setMessage(details + "\n\nOpenRouter: $openRouterCount. Pozostałe klucze zostaną bezpiecznie zapisane do magazynu ATLAS, ale bieżący silnik czatu używa obecnie OpenRouter.")
+            .setPositiveButton("IMPORTUJ WSZYSTKIE") { _, _ -> confirmImport(candidates) }
             .setNegativeButton("ANULUJ", null)
             .show()
     }
@@ -242,22 +244,29 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun confirmImport(candidate: AtlasImportedKey) {
-        val existing = keys.read("openrouter")
+    private fun confirmImport(candidates: List<AtlasImportedKey>) {
+        val values = candidates.associate { it.providerId to it.apiKey }
+        val openRouter = candidates.firstOrNull { it.isOpenRouter }
+        val existing = values.keys.filter { !keys.read(it).isNullOrBlank() }
         val save = {
-            if (keys.save("openrouter", candidate.apiKey)) {
-                if (candidate.model.isNotBlank()) model = candidate.model
+            if (keys.saveAll(values)) {
+                if (!openRouter?.model.isNullOrBlank()) model = openRouter!!.model
                 if (::status.isInitialized) refreshStatus()
-                Toast.makeText(this, "Klucz OpenRouter zaimportowany i zaszyfrowany w Android Keystore ATLAS.", Toast.LENGTH_LONG).show()
+                val message = if (openRouter != null) {
+                    "Zaimportowano ${values.size} kluczy. OpenRouter jest gotowy do użycia."
+                } else {
+                    "Zaimportowano ${values.size} kluczy. Bieżący czat nadal wymaga profilu OpenRouter."
+                }
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
             } else {
-                Toast.makeText(this, "Nie udało się bezpiecznie zapisać klucza. Dotychczasowy wpis pozostaje bez zmian.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Import nie został zapisany. Dotychczasowe klucze pozostały bez zmian.", Toast.LENGTH_LONG).show()
             }
         }
-        if (!existing.isNullOrBlank()) {
+        if (existing.isNotEmpty()) {
             AlertDialog.Builder(this)
-                .setTitle("Zastąpić obecny klucz?")
-                .setMessage("W ATLAS jest już zapisany klucz OpenRouter. Import zastąpi ten jeden wpis. Inne klucze w pliku nie zostaną zmienione.")
-                .setPositiveButton("ZASTĄP") { _, _ -> save() }
+                .setTitle("Zastąpić istniejące klucze?")
+                .setMessage("Zastąpione zostaną wyłącznie klucze o tych samych identyfikatorach dostawców: ${existing.joinToString(", ")}. Pozostałe wpisy pozostaną bez zmian.")
+                .setPositiveButton("ZASTĄP I IMPORTUJ") { _, _ -> save() }
                 .setNegativeButton("ANULUJ", null)
                 .show()
         } else save()
