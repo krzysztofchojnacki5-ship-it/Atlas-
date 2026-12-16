@@ -9,6 +9,7 @@ import java.util.UUID
 class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
     private val journal = AtlasTaskJournal(context.applicationContext)
     private val memory = AtlasMemoryStore(context.applicationContext)
+    private val webSearch = AtlasWebSearch()
 
     fun recentTasks(limit: Int = 20) = journal.recent(limit)
     fun memoryCount(): Int = memory.count()
@@ -38,9 +39,19 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
                 val agent = AgentCatalog.agents.first { it.id == agentId }
                 onProgress("${agent.name}: etap ${index + 1}/${plan.size}")
                 journal.record(id, request, "RUNNING", "Aktywny agent: ${agent.id}")
+                val researchContext = if (agent.id == "research") {
+                    onProgress("Research: wyszukuję źródła internetowe…")
+                    try { webSearch.search(request) } catch (error: Exception) {
+                        "WYSZUKIWANIE NIEDOSTĘPNE: ${error.message?.take(180) ?: error.javaClass.simpleName}. Nie przedstawiaj odpowiedzi jako zweryfikowanej w sieci."
+                    }
+                } else ""
                 val shared = buildString {
                     appendLine("ZADANIE UŻYTKOWNIKA:")
                     appendLine(request)
+                    if (researchContext.isNotBlank()) {
+                        appendLine("\\nWYNIKI WYSZUKIWANIA INTERNETOWEGO (źródła do weryfikacji):")
+                        appendLine(researchContext)
+                    }
                     if (memoryContext.isNotBlank()) {
                         appendLine("\nISTOTNY KONTEKST Z PAMIĘCI:")
                         appendLine(memoryContext)
@@ -54,6 +65,7 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
                     Jesteś agentem ${agent.name} w zespole ATLAS.
                     Specjalizacja: ${agent.domain}. Misja: ${agent.mission}
                     Wykonaj konkretną część zadania. Uwzględnij wcześniejsze wyniki.
+                    Jeśli otrzymałeś wyniki wyszukiwania, cytuj adresy URL i nie dopisuj faktów, których źródła nie wspierają.
                     Wskaż niepewność. Nie udawaj użycia narzędzi, których nie masz.
                     Zwróć użyteczny wynik dla MASTER-a po polsku.
                 """.trimIndent()
