@@ -27,7 +27,10 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
         journal.record(id, request, "PLANNING", "MASTER analizuje polecenie")
         return try {
             onProgress("MASTER: analizuję cel i dobieram specjalistów…")
-            val plan = createPlan(apiKey, model, conversation)
+            val proposedPlan = createPlan(apiKey, model, conversation)
+            val plan = if (requiresResearch(request) && "research" !in proposedPlan) {
+                (listOf("research") + proposedPlan).distinct().take(3)
+            } else proposedPlan
             journal.record(id, request, "RUNNING", "Plan: " + plan.joinToString())
             val recalled = memory.recall(request)
             val memoryContext = recalled.joinToString("\n") { item ->
@@ -132,6 +135,21 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
         } catch (_: Exception) {
             fallback(contextText)
         }
+    }
+
+    /** Forces live lookup for explicit discovery, current-fact and comparison requests. */
+    private fun requiresResearch(value: String): Boolean {
+        val q = value.lowercase()
+        val phrases = listOf(
+            "znajdź", "znajdz", "wyszukaj", "poszukaj", "sprawdź", "sprawdz",
+            "aktualny", "aktualna", "aktualne", "najnowszy", "najnowsza", "najnowsze",
+            "dzisiaj", "teraz", "obecnie", "pogoda", "kurs walut", "cena", "ceny",
+            "porównaj", "porownaj", "opinie", "recenzje", "ranking", "gdzie kupić",
+            "gdzie kupic", "link do", "oferta", "otwarte teraz", "godziny otwarcia",
+            "news", "latest", "current", "weather", "price", "compare", "search for",
+            "find me", "look up"
+        )
+        return phrases.any(q::contains)
     }
 
     private fun fallback(value: String): List<String> {
