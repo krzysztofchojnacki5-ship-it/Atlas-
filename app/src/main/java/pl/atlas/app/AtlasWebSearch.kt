@@ -63,7 +63,7 @@ class AtlasWebSearch {
                 val nearby = html.substring(end, minOf(html.length, end + 2200))
                 val snippet = snippetPattern.find(nearby)?.groupValues?.getOrNull(1)?.let(::clean).orEmpty()
                 if (results.any { it.contains("Źródło: $url") }) continue
-                results += "\${results.size + 1}. $title\n$snippet\nŹródło: $url"
+                results += (results.size + 1).toString() + ". " + title + "\n" + snippet + "\nŹródło: " + url
                 if (results.size >= safeLimit) break
             }
             if (results.isEmpty()) throw IllegalStateException("Wyszukiwarka nie zwróciła czytelnych, poprawnych adresów źródeł.")
