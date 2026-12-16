@@ -19,6 +19,10 @@ class MainActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var status: TextView
     private lateinit var input: EditText
+    private lateinit var sendButton: Button
+    private lateinit var chatStatus: TextView
+    private lateinit var chatScroll: ScrollView
+    private var requestInFlight = false
     private val bg = Color.rgb(7,17,31)
     private val panel = Color.rgb(15,35,58)
     private val cyan = Color.rgb(22,207,255)
@@ -127,31 +131,61 @@ class MainActivity : Activity() {
     private fun showChat() {
         val root = base()
         root.addView(text("ATLAS MASTER",24f,cyan,true))
+        chatStatus = text("Gotowy do pracy.",13f,cyan)
+        root.addView(chatStatus)
         output = text("Jestem Atlas. Skonfiguruj klucz OpenRouter, a następnie zadaj mi zadanie.",15f)
-        root.addView(ScrollView(this).apply { addView(output) }, LinearLayout.LayoutParams(-1,0,1f))
+        chatScroll = ScrollView(this).apply { addView(output) }
+        root.addView(chatScroll, LinearLayout.LayoutParams(-1,0,1f))
         input = EditText(this).apply { hint = "Napisz do Atlas…"; setTextColor(white); setHintTextColor(Color.LTGRAY); setBackgroundColor(panel) }
         root.addView(input)
-        root.addView(button("WYŚLIJ") { send() })
+        sendButton = button("WYŚLIJ") { send() }
+        root.addView(sendButton)
         root.addView(button("WRÓĆ") { showHome() })
         setContentView(root)
     }
 
     private fun send() {
+        if (requestInFlight) return
         val prompt = input.text.toString().trim()
         if (prompt.isBlank()) return
         val secret = keys.read("openrouter")
         if (secret.isNullOrBlank()) { Toast.makeText(this,"Najpierw dodaj klucz API w Dostawca i modele.",Toast.LENGTH_LONG).show(); return }
+        requestInFlight = true
+        sendButton.isEnabled = false
+        sendButton.text = "ZESPÓŁ PRACUJE…"
+        chatStatus.text = "MASTER przygotowuje plan zespołu…"
         history.add("user" to prompt)
         output.append("\n\nTY: $prompt\n\nATLAS: pracuję…")
         input.text.clear()
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
         io.execute {
             try {
                 val answer = engine.execute(secret, model, history.takeLast(16)) { stage ->
-                    runOnUiThread { output.append("\n\n[$stage]") }
+                    runOnUiThread {
+                        chatStatus.text = stage
+                        output.append("\n\n[$stage]")
+                        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+                    }
                 }
-                history.add("assistant" to answer)
-                runOnUiThread { output.append("\n\n$answer") }
-            } catch (e: Exception) { runOnUiThread { output.append("\nBŁĄD: ${e.message}") } }
+                runOnUiThread {
+                    history.add("assistant" to answer)
+                    output.append("\n\n$answer")
+                    chatStatus.text = "Zadanie zakończone."
+                    requestInFlight = false
+                    sendButton.isEnabled = true
+                    sendButton.text = "WYŚLIJ"
+                    chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    output.append("\nBŁĄD: ${e.message}")
+                    chatStatus.text = "Zadanie zakończone błędem."
+                    requestInFlight = false
+                    sendButton.isEnabled = true
+                    sendButton.text = "WYŚLIJ"
+                    chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+                }
+            }
         }
     }
 
