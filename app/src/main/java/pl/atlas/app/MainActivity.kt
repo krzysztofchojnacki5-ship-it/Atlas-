@@ -58,6 +58,7 @@ class MainActivity : Activity() {
         root.addView(button("CZAT Z ATLAS MASTER") { showChat() })
         root.addView(button("ZESPÓŁ AGENTÓW") { showAgents() })
         root.addView(button("DOSTAWCA I MODELE") { showSetup() })
+        root.addView(button("PAMIĘĆ I HISTORIA ZADAŃ") { showMemory() })
         root.addView(button("DIAGNOSTYKA") { showDiagnostics() })
         root.addView(text("ATLAS 0.1.0 • niezależny projekt Android"))
         setContentView(ScrollView(this).apply { addView(root) })
@@ -152,6 +153,34 @@ class MainActivity : Activity() {
                 runOnUiThread { output.append("\\n\\n$answer") }
             } catch (e: Exception) { runOnUiThread { output.append("\nBŁĄD: ${e.message}") } }
         }
+    }
+
+    private fun showMemory() {
+        val root = base()
+        root.addView(text("PAMIĘĆ I HISTORIA ZADAŃ",25f,cyan,true))
+        root.addView(text("Pamięć lokalna: ${engine.memoryCount()}/80 zapisanych podsumowań."))
+        root.addView(text("Pamięć przechowuje krótkie wnioski z ukończonych zadań, a nie klucze API ani pełne rozmowy.",13f))
+        root.addView(button("WYCZYŚĆ PAMIĘĆ DŁUGOTERMINOWĄ") {
+            if (engine.clearMemory()) {
+                Toast.makeText(this,"Pamięć została wyczyszczona.",Toast.LENGTH_SHORT).show()
+                showMemory()
+            } else Toast.makeText(this,"Nie udało się wyczyścić pamięci.",Toast.LENGTH_LONG).show()
+        })
+        root.addView(text("OSTATNIE ZADANIA",19f,cyan,true))
+        val tasks = engine.recentTasks(30)
+        if (tasks.isEmpty()) root.addView(text("Brak zapisanych zadań."))
+        tasks.forEach { task ->
+            val state = task.optString("state","UNKNOWN")
+            val title = task.optString("request","Zadanie")
+            val detail = task.optString("detail","")
+            val time = task.optLong("updatedAt",0L)
+            val stamp = if (time > 0L) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time)) else "—"
+            root.addView(text("$state • $stamp",14f,cyan,true))
+            root.addView(text(title,15f,white,true))
+            if (detail.isNotBlank()) root.addView(text(detail,13f))
+        }
+        root.addView(button("WRÓĆ") { showHome() })
+        setContentView(ScrollView(this).apply { addView(root) })
     }
 
     private fun showDiagnostics() {
