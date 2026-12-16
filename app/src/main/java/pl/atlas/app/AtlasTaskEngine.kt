@@ -8,6 +8,7 @@ import java.util.UUID
 /** Bounded multi-agent execution with shared task context and durable, secret-free journal. */
 class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
     private val journal = AtlasTaskJournal(context.applicationContext)
+    private val memory = AtlasMemoryStore(context.applicationContext)
 
     fun execute(apiKey: String, model: String, conversation: List<Pair<String, String>>, onProgress: (String) -> Unit): String {
         val request = conversation.lastOrNull { it.first == "user" }?.second ?: return "Nie otrzymałem polecenia."
@@ -17,6 +18,10 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
         val plan = createPlan(apiKey, model, conversation)
         journal.record(id, request, "RUNNING", "Plan: " + plan.joinToString())
         val results = mutableListOf<Pair<String, String>>()
+        val recalled = memory.recall(request)
+        val memoryContext = recalled.joinToString("\\n") { item ->
+            "Wcześniejszy wniosek: ${item.optString(\"request\")} → ${item.optString(\"summary\")}"
+        }
 
         plan.forEachIndexed { index, agentId ->
             val agent = AgentCatalog.agents.first { it.id == agentId }
@@ -52,7 +57,7 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
             Usuń sprzeczności albo jawnie je wskaż. Oddziel fakty od przypuszczeń.
             Nie twierdź, że wykonano czynności zewnętrzne bez dowodu. Wskaż ograniczenia.
         """.trimIndent())
-        journal.record(id, request, "COMPLETED", "Ukończono ${results.size} etapów specjalistycznych")
+        memory.remember(request, answer)\n        journal.record(id, request, "COMPLETED", "Ukończono ${results.size} etapów specjalistycznych")
         onProgress("Zespół zakończył pracę.")
         return answer
     }
