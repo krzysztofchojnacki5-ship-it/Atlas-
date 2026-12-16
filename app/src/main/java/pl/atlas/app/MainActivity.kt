@@ -13,6 +13,7 @@ class MainActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var keys: SecureKeyStore
     private val api = ProviderClient()
+    private lateinit var engine: AtlasTaskEngine
     private val history = mutableListOf<Pair<String,String>>()
     private var model = "openrouter/free"
     private lateinit var output: TextView
@@ -26,6 +27,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         keys = SecureKeyStore(this)
+        engine = AtlasTaskEngine(this, api)
         showHome()
     }
 
@@ -143,10 +145,11 @@ class MainActivity : Activity() {
         input.text.clear()
         io.execute {
             try {
-                val answer = api.chat(secret,model,history.takeLast(16),
-                    "Jesteś ATLAS MASTER — główny koordynator autonomicznego zespołu agentów. Odpowiadasz po polsku, konkretnie i uczciwie. Nie twierdź, że wykonałeś działania bez narzędzi i dowodów. Gdy zadanie wymaga specjalistów, określ role, podzadania, zależności i scal wynik. Nie ujawniaj sekretów.")
+                val answer = engine.execute(secret, model, history.takeLast(16)) { stage ->
+                    runOnUiThread { output.append("\\n\\n[$stage]") }
+                }
                 history.add("assistant" to answer)
-                runOnUiThread { output.append(answer) }
+                runOnUiThread { output.append("\\n\\n$answer") }
             } catch (e: Exception) { runOnUiThread { output.append("\nBŁĄD: ${e.message}") } }
         }
     }
