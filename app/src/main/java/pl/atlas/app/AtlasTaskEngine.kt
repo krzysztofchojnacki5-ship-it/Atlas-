@@ -69,11 +69,21 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
                     Wskaż niepewność. Nie udawaj użycia narzędzi, których nie masz.
                     Zwróć użyteczny wynik dla MASTER-a po polsku.
                 """.trimIndent()
-                val output = provider.chatWithFreeFallback(apiKey, model, listOf("user" to shared), system)
-                results += agent.name to output
-                journal.record(id, request, "RUNNING", "Zakończono: ${agent.id}")
+                try {
+                    val output = provider.chatWithFreeFallback(apiKey, model, listOf("user" to shared), system)
+                    results += agent.name to output
+                    journal.record(id, request, "RUNNING", "Zakończono: ${agent.id}")
+                } catch (agentError: Exception) {
+                    val reason = agentError.message?.take(180) ?: agentError.javaClass.simpleName
+                    results += agent.name to "AGENT NIE UKOŃCZYŁ ETAPU: $reason"
+                    journal.record(id, request, "RUNNING", "Agent ${agent.id} niedostępny: $reason")
+                    onProgress("${agent.name}: etap pominięty — $reason")
+                }
             }
 
+            if (results.none { !it.second.startsWith("AGENT NIE UKOŃCZYŁ ETAPU:") }) {
+                throw IllegalStateException("Żaden specjalista nie dostarczył wyniku. Sprawdź klucz API, limit dostawcy i połączenie.")
+            }
             onProgress("MASTER: scala i weryfikuje wyniki…")
             val combined = buildString {
                 appendLine("POLECENIE:")
@@ -83,7 +93,7 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
             }
             val answer = provider.chatWithFreeFallback(apiKey, model, listOf("user" to combined), """
                 Jesteś ATLAS MASTER. Scal wyniki specjalistów w jedną precyzyjną odpowiedź po polsku.
-                Usuń sprzeczności albo jawnie je wskaż. Oddziel fakty od przypuszczeń.
+                Uwzględnij oznaczone niepowodzenia agentów i nie traktuj ich jako ustaleń. Usuń sprzeczności albo jawnie je wskaż. Oddziel fakty od przypuszczeń.
                 Nie twierdź, że wykonano czynności zewnętrzne bez dowodu. Wskaż ograniczenia.
             """.trimIndent())
             memory.remember(request, answer)

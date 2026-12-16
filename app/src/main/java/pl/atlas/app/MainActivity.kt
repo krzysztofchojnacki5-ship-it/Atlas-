@@ -147,10 +147,10 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 val answer = engine.execute(secret, model, history.takeLast(16)) { stage ->
-                    runOnUiThread { output.append("\\n\\n[$stage]") }
+                    runOnUiThread { output.append("\n\n[$stage]") }
                 }
                 history.add("assistant" to answer)
-                runOnUiThread { output.append("\\n\\n$answer") }
+                runOnUiThread { output.append("\n\n$answer") }
             } catch (e: Exception) { runOnUiThread { output.append("\nBŁĄD: ${e.message}") } }
         }
     }
