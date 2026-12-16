@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.app.AlertDialog
 import org.json.JSONObject
+import org.json.JSONArray
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -107,7 +108,7 @@ class MainActivity : Activity() {
             }
             startActivityForResult(picker, importRequestCode)
         })
-        root.addView(text("Import lokalny: obsługiwane są klucze OpenRouter z eksportu JSON zawierającego jawne pole apiKey/key/secret. Zaszyfrowany magazyn Android Keystore z innej aplikacji nie jest przenośny.", 12f))
+        root.addView(text("Import zaszyfrowanej kopii AiMaster: wybierz plik eksportu i podaj hasło ustawione podczas eksportu. Klucze są odszyfrowywane lokalnie i ponownie szyfrowane kluczem Android Keystore ATLAS.", 12f))
         root.addView(button("POBIERZ LISTĘ DARMOWYCH MODELI") {
             val secret = keys.read("openrouter")
             if (secret.isNullOrBlank()) { Toast.makeText(this,"Najpierw wpisz klucz API.",Toast.LENGTH_SHORT).show(); return@button }
@@ -138,33 +139,15 @@ class MainActivity : Activity() {
         val uri = data?.data ?: return
         io.execute {
             try {
-                val json = readImportFile(uri)
-                val candidates = AtlasKeyDatabaseImporter.parse(json)
-                runOnUiThread {
-                    if (candidates.isEmpty()) {
-                        AlertDialog.Builder(this)
-                            .setTitle("Nie znaleziono klucza OpenRouter")
-                            .setMessage("Plik został odczytany, ale nie zawiera rozpoznawalnego jawnego klucza OpenRouter. Zaszyfrowana baza AiMaster wymaga eksportu kluczy w formacie przenośnym JSON.")
-                            .setPositiveButton("OK", null).show()
-                    } else {
-                        val labels = candidates.mapIndexed { index, item ->
-                            "${index + 1}. ${item.providerName}" +
-                                (item.model.takeIf { it.isNotBlank() }?.let { " • model: $it" } ?: "")
-                        }.toTypedArray()
-                        AlertDialog.Builder(this)
-                            .setTitle("Wybierz klucz do importu (${candidates.size})")
-                            .setItems(labels) { _, which -> confirmImport(candidates[which]) }
-                            .setNegativeButton("Anuluj", null)
-                            .show()
-                    }
+                val source = readImportFile(uri)
+                if (AtlasBackupCrypto.isAiMasterEnvelope(source)) {
+                    runOnUiThread { promptAiMasterPassword(source) }
+                } else {
+                    val candidates = AtlasKeyDatabaseImporter.parseLegacyOpenRouterJson(source)
+                    runOnUiThread { showImportCandidates(candidates) }
                 }
             } catch (error: Exception) {
-                runOnUiThread {
-                    AlertDialog.Builder(this)
-                        .setTitle("Import nieudany")
-                        .setMessage(error.message ?: "Nie można odczytać bazy kluczy.")
-                        .setPositiveButton("OK", null).show()
-                }
+                runOnUiThread { showImportError(error.message ?: "Nie można odczytać bazy kluczy.") }
             }
         }
     }
@@ -180,17 +163,83 @@ class MainActivity : Activity() {
                 val count = input.read(buffer)
                 if (count < 0) break
                 total += count
-                require(total <= 2 * 1024 * 1024) { "Plik przekracza limit 2 MB." }
+                require(total <= 6 * 1024 * 1024) { "Plik przekracza limit 6 MB." }
                 output.write(buffer, 0, count)
             }
             buffer.fill(0)
         }
         val bytes = output.toByteArray()
-        return try {
-            String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
-        } finally {
-            bytes.fill(0)
+        return try { String(bytes, Charsets.UTF_8).removePrefix("\uFEFF") }
+        finally { bytes.fill(0) }
+    }
+
+    private fun promptAiMasterPassword(envelope: String) {
+        val password = EditText(this).apply {
+            hint = "Hasło eksportu AiMaster (min. 8 znaków)"
+            inputType = 129
+            setTextColor(white)
+            setHintTextColor(Color.LTGRAY)
         }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 0)
+            addView(text("ATLAS odszyfruje kopię wyłącznie w pamięci urządzenia. Hasło nie jest zapisywane.", 13f))
+            addView(password)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Hasło do bazy AiMaster")
+            .setView(container)
+            .setNegativeButton("ANULUJ", null)
+            .setPositiveButton("ODSZYFRUJ", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (password.text.length < 8) {
+                    password.error = "Minimum 8 znaków"
+                    return@setOnClickListener
+                }
+                val chars = CharArray(password.text.length)
+                password.text.getChars(0, password.text.length, chars, 0)
+                password.text.clear()
+                dialog.dismiss()
+                io.execute {
+                    try {
+                        val decrypted = try { AtlasBackupCrypto.decrypt(envelope, chars) }
+                        finally { chars.fill('\u0000') }
+                        val candidates = AtlasKeyDatabaseImporter.parseAiMasterBackup(decrypted)
+                        runOnUiThread { showImportCandidates(candidates) }
+                    } catch (error: Exception) {
+                        chars.fill('\u0000')
+                        runOnUiThread { showImportError(error.message ?: "Nie można odszyfrować bazy AiMaster.") }
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showImportCandidates(candidates: List<AtlasImportedKey>) {
+        if (candidates.isEmpty()) {
+            showImportError("Kopia AiMaster została odczytana, ale nie zawiera profilu OpenRouter. Ta wersja ATLAS korzysta obecnie z OpenRouter; inne endpointy AiMaster nie zostaną zaimportowane ani zmienione.")
+            return
+        }
+        val labels = candidates.mapIndexed { index, item ->
+            "${index + 1}. ${item.providerName}" +
+                (item.model.takeIf { it.isNotBlank() }?.let { " • model: $it" } ?: "")
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Profile OpenRouter znalezione w AiMaster")
+            .setItems(labels) { _, which -> confirmImport(candidates[which]) }
+            .setNegativeButton("ANULUJ", null)
+            .show()
+    }
+
+    private fun showImportError(message: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Import bazy nieudany")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun confirmImport(candidate: AtlasImportedKey) {
