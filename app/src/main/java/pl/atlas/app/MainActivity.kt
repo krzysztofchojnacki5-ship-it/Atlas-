@@ -58,7 +58,7 @@ class MainActivity : Activity() {
         root.addView(button("CZAT Z ATLAS MASTER") { showChat() })
         root.addView(button("ZESPÓŁ AGENTÓW") { showAgents() })
         root.addView(button("DOSTAWCA I MODELE") { showSetup() })
-        root.addView(button("PAMIĘĆ I HISTORIA ZADAŃ") { showMemory() })\n        root.addView(button("DIAGNOSTYKA") { showDiagnostics() })
+        root.addView(button("DIAGNOSTYKA") { showDiagnostics() })
         root.addView(text("ATLAS 0.1.0 • niezależny projekt Android"))
         setContentView(ScrollView(this).apply { addView(root) })
         refreshStatus()
@@ -152,29 +152,6 @@ class MainActivity : Activity() {
                 runOnUiThread { output.append("\\n\\n$answer") }
             } catch (e: Exception) { runOnUiThread { output.append("\nBŁĄD: ${e.message}") } }
         }
-    }
-
-
-    private fun showMemory() {
-        val root = base()
-        root.addView(text("PAMIĘĆ I HISTORIA ZADAŃ",24f,cyan,true))
-        root.addView(text("Pamięć lokalna: ${engine.memoryCount()} zapisanych podsumowań (limit 80)."))
-        root.addView(text("Zapisywane są krótkie wnioski z ukończonych zadań, bez kluczy API i pełnych rozmów.",13f))
-        root.addView(button("WYCZYŚĆ PAMIĘĆ DŁUGOTERMINOWĄ") {
-            val cleared = engine.clearMemory()
-            Toast.makeText(this, if (cleared) "Pamięć wyczyszczona." else "Nie udało się wyczyścić pamięci.", Toast.LENGTH_SHORT).show()
-            showMemory()
-        })
-        root.addView(text("OSTATNIE ZADANIA",18f,cyan,true))
-        val tasks = engine.recentTasks(30)
-        if (tasks.isEmpty()) root.addView(text("Brak zapisanych zadań."))
-        tasks.forEach { item ->
-            root.addView(text(item.optString("state") + " • " + item.optString("detail"),15f,white,true))
-            root.addView(text(item.optString("request"),13f))
-            root.addView(text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.optLong("updatedAt"))),11f,Color.LTGRAY))
-        }
-        root.addView(button("WRÓĆ") { showHome() })
-        setContentView(ScrollView(this).apply { addView(root) })
     }
 
     private fun showDiagnostics() {
