@@ -40,7 +40,7 @@ object AtlasKeyDatabaseImporter {
             val uri = runCatching { URI(baseUrl) }.getOrNull()
             if (!id.matches(Regex("[A-Za-z0-9._:-]{1,128}"))) continue
             if (kind !in setOf("OPENAI_COMPATIBLE", "GEMINI", "ANTHROPIC")) continue
-            if (uri?.scheme != "https" || uri.host.isNullOrBlank()) continue
+            if (uri == null || !uri.scheme.equals("https", true) || uri.host.isNullOrBlank()) continue
 
             val apiKey = item.optString("apiKey").trim().removePrefix("Bearer ").trim()
             if (apiKey.length !in 8..8192) continue
