@@ -51,4 +51,47 @@ class ProviderClient {
             return root.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content").ifBlank { "Model zwrócił pustą odpowiedź." }
         } finally { conn.disconnect() }
     }
+
+    /**
+     * Tries the configured model first, then at most two catalogued free models.
+     * Paid models are never selected by fallback.
+     */
+    fun chatWithFreeFallback(
+        apiKey: String,
+        preferredModel: String,
+        messages: List<Pair<String, String>>,
+        system: String
+    ): String {
+        var firstFailure: Exception? = null
+        try {
+            return chat(apiKey, preferredModel, messages, system)
+        } catch (error: Exception) {
+            firstFailure = error
+        }
+        val candidates = try {
+            listFreeModels(apiKey).asSequence()
+                .map { it.id }
+                .filter { it != preferredModel }
+                .distinct()
+                .take(2)
+                .toList()
+        } catch (catalogError: Exception) {
+            throw IllegalStateException(
+                "Model $preferredModel nie zadziałał (${firstFailure?.message}); nie udało się pobrać katalogu darmowych modeli: ${catalogError.message}",
+                firstFailure
+            )
+        }
+        for (candidate in candidates) {
+            try {
+                return chat(apiKey, candidate, messages, system)
+            } catch (_: Exception) {
+                // Continue only through the small, explicitly free candidate set.
+            }
+        }
+        throw IllegalStateException(
+            "Model $preferredModel i dostępne modele darmowe nie odpowiedziały poprawnie.",
+            firstFailure
+        )
+    }
+
 }
