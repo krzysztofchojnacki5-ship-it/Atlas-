@@ -3,6 +3,10 @@ package pl.atlas.app
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
+import android.content.Intent
+import android.net.Uri
+import android.app.AlertDialog
+import org.json.JSONObject
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -23,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var chatStatus: TextView
     private lateinit var chatScroll: ScrollView
     private var requestInFlight = false
+    private val importRequestCode = 4107
     private val bg = Color.rgb(7,17,31)
     private val panel = Color.rgb(15,35,58)
     private val cyan = Color.rgb(22,207,255)
@@ -94,6 +99,15 @@ class MainActivity : Activity() {
                 Toast.makeText(this,"Klucz zapisany.",Toast.LENGTH_SHORT).show()
             } else Toast.makeText(this,"Nie udało się zapisać klucza.",Toast.LENGTH_LONG).show()
         })
+        root.addView(button("IMPORTUJ BAZĘ KLUCZY Z PLIKU JSON") {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/json", "application/octet-stream"))
+            }
+            startActivityForResult(picker, importRequestCode)
+        })
+        root.addView(text("Import lokalny: obsługiwane są klucze OpenRouter z eksportu JSON zawierającego jawne pole apiKey/key/secret. Zaszyfrowany magazyn Android Keystore z innej aplikacji nie jest przenośny.", 12f))
         root.addView(button("POBIERZ LISTĘ DARMOWYCH MODELI") {
             val secret = keys.read("openrouter")
             if (secret.isNullOrBlank()) { Toast.makeText(this,"Najpierw wpisz klucz API.",Toast.LENGTH_SHORT).show(); return@button }
@@ -114,6 +128,90 @@ class MainActivity : Activity() {
         root.addView(text("https://openrouter.ai/keys",14f,cyan))
         root.addView(button("WRÓĆ") { showHome() })
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+
+    @Deprecated("Using the Storage Access Framework result callback for broad Android compatibility.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != importRequestCode || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        io.execute {
+            try {
+                val json = readImportFile(uri)
+                val candidates = AtlasKeyDatabaseImporter.parse(json)
+                runOnUiThread {
+                    if (candidates.isEmpty()) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Nie znaleziono klucza OpenRouter")
+                            .setMessage("Plik został odczytany, ale nie zawiera rozpoznawalnego jawnego klucza OpenRouter. Zaszyfrowana baza AiMaster wymaga eksportu kluczy w formacie przenośnym JSON.")
+                            .setPositiveButton("OK", null).show()
+                    } else {
+                        val labels = candidates.mapIndexed { index, item ->
+                            "${index + 1}. ${item.providerName}" +
+                                (item.model.takeIf { it.isNotBlank() }?.let { " • model: $it" } ?: "")
+                        }.toTypedArray()
+                        AlertDialog.Builder(this)
+                            .setTitle("Wybierz klucz do importu (${candidates.size})")
+                            .setItems(labels) { _, which -> confirmImport(candidates[which]) }
+                            .setNegativeButton("Anuluj", null)
+                            .show()
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Import nieudany")
+                        .setMessage(error.message ?: "Nie można odczytać bazy kluczy.")
+                        .setPositiveButton("OK", null).show()
+                }
+            }
+        }
+    }
+
+    private fun readImportFile(uri: Uri): String {
+        val stream = contentResolver.openInputStream(uri)
+            ?: throw IllegalArgumentException("Nie można otworzyć wybranego pliku.")
+        val output = java.io.ByteArrayOutputStream()
+        stream.use { input ->
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 2 * 1024 * 1024) { "Plik przekracza limit 2 MB." }
+                output.write(buffer, 0, count)
+            }
+            buffer.fill(0)
+        }
+        val bytes = output.toByteArray()
+        return try {
+            String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    private fun confirmImport(candidate: AtlasImportedKey) {
+        val existing = keys.read("openrouter")
+        val save = {
+            if (keys.save("openrouter", candidate.apiKey)) {
+                if (candidate.model.isNotBlank()) model = candidate.model
+                if (::status.isInitialized) refreshStatus()
+                Toast.makeText(this, "Klucz OpenRouter zaimportowany i zaszyfrowany w Android Keystore ATLAS.", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "Nie udało się bezpiecznie zapisać klucza. Dotychczasowy wpis pozostaje bez zmian.", Toast.LENGTH_LONG).show()
+            }
+        }
+        if (!existing.isNullOrBlank()) {
+            AlertDialog.Builder(this)
+                .setTitle("Zastąpić obecny klucz?")
+                .setMessage("W ATLAS jest już zapisany klucz OpenRouter. Import zastąpi ten jeden wpis. Inne klucze w pliku nie zostaną zmienione.")
+                .setPositiveButton("ZASTĄP") { _, _ -> save() }
+                .setNegativeButton("ANULUJ", null)
+                .show()
+        } else save()
     }
 
     private fun showAgents() {
