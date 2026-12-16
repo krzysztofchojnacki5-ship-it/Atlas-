@@ -80,7 +80,7 @@ class AtlasWebSearch {
             val redirect = uri.rawQuery.orEmpty().split('&')
                 .firstOrNull { it.substringBefore('=') == "uddg" }
                 ?.substringAfter('=', "")
-            if (uri.host?.endsWith("duckduckgo.com") == true && !redirect.isNullOrBlank()) {
+            if (uri.host?.let { it == "duckduckgo.com" || it.endsWith(".duckduckgo.com") } == true && !redirect.isNullOrBlank()) {
                 URLDecoder.decode(redirect, "UTF-8")
             } else decoded
         } catch (_: Exception) {
@@ -90,8 +90,9 @@ class AtlasWebSearch {
             val uri = URI(candidate).normalize()
             val scheme = uri.scheme?.lowercase()
             val host = uri.host?.lowercase()
-            if (scheme !in setOf("http", "https") || host.isNullOrBlank()) null
-            else uri.toASCIIString().take(1800)
+            val normalized = uri.toASCIIString()
+            if (scheme !in setOf("http", "https") || host.isNullOrBlank() || normalized.length > 1800) null
+            else normalized
         } catch (_: Exception) {
             null
         }
