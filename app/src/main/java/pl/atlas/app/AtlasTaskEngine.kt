@@ -42,7 +42,7 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
                 Wskaż niepewność. Nie udawaj użycia narzędzi, których nie masz.
                 Zwróć użyteczny wynik dla MASTER-a po polsku.
             """.trimIndent()
-            val output = provider.chat(apiKey, model, listOf("user" to shared), system)
+            val output = provider.chatWithFreeFallback(apiKey, model, listOf("user" to shared), system)
             results += agent.name to output
             journal.record(id, request, "RUNNING", "Zakończono: ${agent.id}")
         }
@@ -52,7 +52,7 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
             appendLine("POLECENIE:"); appendLine(request)
             results.forEach { (name, value) -> appendLine("\n### $name\n${value.take(5500)}") }
         }
-        val answer = provider.chat(apiKey, model, listOf("user" to combined), """
+        val answer = provider.chatWithFreeFallback(apiKey, model, listOf("user" to combined), """
             Jesteś ATLAS MASTER. Scal wyniki specjalistów w jedną precyzyjną odpowiedź po polsku.
             Usuń sprzeczności albo jawnie je wskaż. Oddziel fakty od przypuszczeń.
             Nie twierdź, że wykonano czynności zewnętrzne bez dowodu. Wskaż ograniczenia.
@@ -72,7 +72,7 @@ class AtlasTaskEngine(context: Context, private val provider: ProviderClient) {
             Kontekst rozmowy: $context
         """.trimIndent()
         return try {
-            val raw = provider.chat(apiKey, model, listOf("user" to prompt),
+            val raw = provider.chatWithFreeFallback(apiKey, model, listOf("user" to prompt),
                 "Jesteś planerem ATLAS. Zwracaj wyłącznie poprawny JSON.")
             val from = raw.indexOf('{'); val to = raw.lastIndexOf('}')
             require(from >= 0 && to > from)
