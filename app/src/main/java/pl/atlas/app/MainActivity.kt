@@ -156,7 +156,8 @@ class MainActivity : Activity() {
         root.addView(text("DIAGNOSTYKA",25f,cyan,true))
         root.addView(text("Dostawca: OpenRouter API"))
         root.addView(text("Model: $model"))
-        root.addView(text("Klucz: ${if (keys.read("openrouter").isNullOrBlank()) "nie skonfigurowano" else "zapisany lokalnie (wartość ukryta")}"))
+        val keyStatus = if (keys.read("openrouter").isNullOrBlank()) "nie skonfigurowano" else "zapisany lokalnie (wartość ukryta)"
+        root.addView(text("Klucz: $keyStatus"))
         root.addView(text("Agenci: ${AgentCatalog.agents.size} profili"))
         root.addView(button("WRÓĆ") { showHome() })
         setContentView(root)
