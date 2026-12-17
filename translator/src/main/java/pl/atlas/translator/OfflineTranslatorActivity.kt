@@ -156,7 +156,7 @@ class OfflineTranslatorActivity : Activity() {
                                 if (!sourceReady) add(languageName(source))
                                 if (!targetReady) add(languageName(target))
                             }.joinToString(" i ")
-                            "Brak pakietu: $missing. Pobierz go przez Wi-Fi w zarządzaniu pakietami; potem tłumaczysz bez internetu."
+                            "Brak pakietu: $missing. Pobierz go przez Wi-Fi lub transmisję danych; potem tłumaczysz bez internetu."
                         }
                     }
                     .addOnFailureListener { error ->
@@ -495,7 +495,7 @@ class OfflineTranslatorActivity : Activity() {
         setTranslationControlsEnabled(false)
         translateButton.text = "PRZYGOTOWUJĘ MODEL…"
         status.text = "Sprawdzam model. Pierwsze pobranie wymaga internetu."
-        val conditions = DownloadConditions.Builder().requireWifi().build()
+        val conditions = DownloadConditions.Builder().build()
         activeTranslator.downloadModelIfNeeded(conditions)
             .addOnSuccessListener {
                 status.text = "Model gotowy. Tłumaczenie lokalne…"
@@ -734,14 +734,26 @@ class OfflineTranslatorActivity : Activity() {
                 val message = if (downloaded) {
                     "Pakiet ${languageName(language)} jest pobrany. Możesz go pozostawić na urządzeniu albo usunąć, aby zwolnić pamięć."
                 } else {
-                    "Pakiet ${languageName(language)} nie jest pobrany. Pobranie wymaga połączenia Wi-Fi."
+                    "Pakiet ${languageName(language)} nie jest pobrany. Możesz pobrać go przez Wi-Fi albo transmisję danych komórkowych."
                 }
                 val dialog = AlertDialog.Builder(this)
                     .setTitle("Pakiet ${languageName(language)}")
                     .setMessage(message)
                 if (!downloaded) {
-                    dialog.setPositiveButton("POBIERZ PRZEZ WI-FI") { _, _ ->
-                        status.text = "Pobieram pakiet ${languageName(language)} przez Wi-Fi…"
+                    dialog.setPositiveButton("POBIERZ PRZEZ DOWOLNĄ SIEĆ") { _, _ ->
+                        status.text = "Pobieram pakiet ${languageName(language)} przez dostępne połączenie internetowe…"
+                        val conditions = DownloadConditions.Builder().build()
+                        manager.download(model, conditions)
+                            .addOnSuccessListener {
+                                status.text = "Pakiet ${languageName(language)} został pobrany. Możesz tłumaczyć offline."
+                                Toast.makeText(this, "Pakiet językowy gotowy.", Toast.LENGTH_LONG).show()
+                            }
+                            .addOnFailureListener { error ->
+                                status.text = "Pobieranie nie powiodło się: ${error.localizedMessage ?: "błąd"}"
+                            }
+                    }
+                    .setNeutralButton("TYLKO WI-FI") { _, _ ->
+                        status.text = "Oczekiwanie na Wi-Fi dla pakietu ${languageName(language)}…"
                         val conditions = DownloadConditions.Builder().requireWifi().build()
                         manager.download(model, conditions)
                             .addOnSuccessListener {
