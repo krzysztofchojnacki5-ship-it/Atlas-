@@ -63,6 +63,10 @@ class OfflineTranslatorActivity : Activity() {
     private val storage by lazy { getSharedPreferences("atlas_translator_local", MODE_PRIVATE) }
     private var lastSourceText = ""
     private var lastTranslatedText = ""
+    private var lastSourceLanguage = TranslateLanguage.POLISH
+    private var lastTargetLanguage = TranslateLanguage.ENGLISH
+    private var conversationMode = false
+    private lateinit var conversationButton: Button
     private val screenBackground = Color.rgb(7, 17, 31)
     private val panel = Color.rgb(15, 35, 58)
     private val cyan = Color.rgb(22, 207, 255)
@@ -118,6 +122,20 @@ class OfflineTranslatorActivity : Activity() {
         }
         directionButton.text = directionLabel()
         root.addView(directionButton)
+
+        conversationButton = Button(this).apply {
+            text = "TRYB ROZMOWY: WYŁĄCZONY"
+            setOnClickListener {
+                conversationMode = !conversationMode
+                text = if (conversationMode) "TRYB ROZMOWY: WŁĄCZONY" else "TRYB ROZMOWY: WYŁĄCZONY"
+                status.text = if (conversationMode) {
+                    "Tryb rozmowy aktywny. Po każdym tłumaczeniu kierunek zmieni się dla drugiej osoby."
+                } else {
+                    "Tryb rozmowy wyłączony. Kierunek zmieniasz ręcznie."
+                }
+            }
+        }
+        root.addView(conversationButton)
 
         status = TextView(this).apply {
             textSize = 13f
@@ -404,8 +422,20 @@ class OfflineTranslatorActivity : Activity() {
                         result.text = translated
                         lastSourceText = textToTranslate
                         lastTranslatedText = translated
-                        saveEntry("history", textToTranslate, translated, keepDuplicates = true)
-                        status.text = "Gotowe • tłumaczenie wykonane na urządzeniu."
+                        lastSourceLanguage = sourceLanguage
+                        lastTargetLanguage = targetLanguage
+                        saveEntry("history", textToTranslate, translated, keepDuplicates = true, fromLanguage = lastSourceLanguage, toLanguage = lastTargetLanguage)
+                        if (conversationMode) {
+                            val previousSource = sourceLanguage
+                            sourceLanguage = targetLanguage
+                            targetLanguage = previousSource
+                            directionButton.text = directionLabel()
+                            createTranslator()
+                            input.text.clear()
+                            status.text = "Tłumaczenie gotowe. Teraz druga osoba może mówić lub wpisać tekst po ${languageName(sourceLanguage)}."
+                        } else {
+                            status.text = "Gotowe • tłumaczenie wykonane na urządzeniu."
+                        }
                         translateButton.isEnabled = true
                         translateButton.text = "TŁUMACZ"
                     }
@@ -426,25 +456,32 @@ class OfflineTranslatorActivity : Activity() {
         val wasAlreadySaved = readEntries("favourites").any {
             it.optString("source") == lastSourceText &&
                 it.optString("translated") == lastTranslatedText &&
-                it.optString("from") == sourceLanguage &&
-                it.optString("to") == targetLanguage
+                it.optString("from") == lastSourceLanguage &&
+                it.optString("to") == lastTargetLanguage
         }
         if (wasAlreadySaved) {
             Toast.makeText(this, "Ten zwrot jest już w ulubionych.", Toast.LENGTH_SHORT).show()
             return
         }
-        saveEntry("favourites", lastSourceText, lastTranslatedText, keepDuplicates = false)
+        saveEntry("favourites", lastSourceText, lastTranslatedText, keepDuplicates = false, fromLanguage = lastSourceLanguage, toLanguage = lastTargetLanguage)
         Toast.makeText(this, "Zapisano zwrot lokalnie w ulubionych.", Toast.LENGTH_SHORT).show()
     }
 
-    private fun saveEntry(key: String, source: String, translated: String, keepDuplicates: Boolean) {
+    private fun saveEntry(
+        key: String,
+        source: String,
+        translated: String,
+        keepDuplicates: Boolean,
+        fromLanguage: String = sourceLanguage,
+        toLanguage: String = targetLanguage
+    ) {
         val oldEntries = readEntries(key)
         val updated = JSONArray()
         updated.put(JSONObject()
             .put("source", source)
             .put("translated", translated)
-            .put("from", sourceLanguage)
-            .put("to", targetLanguage)
+            .put("from", fromLanguage)
+            .put("to", toLanguage)
             .put("time", System.currentTimeMillis()))
         var copied = 0
         for (entry in oldEntries) {
@@ -452,8 +489,8 @@ class OfflineTranslatorActivity : Activity() {
             if (!keepDuplicates &&
                 entry.optString("source") == source &&
                 entry.optString("translated") == translated &&
-                entry.optString("from") == sourceLanguage &&
-                entry.optString("to") == targetLanguage) continue
+                entry.optString("from") == fromLanguage &&
+                entry.optString("to") == toLanguage) continue
             updated.put(entry)
             copied++
         }
@@ -490,6 +527,8 @@ class OfflineTranslatorActivity : Activity() {
                 lastTranslatedText = selected.optString("translated")
                 sourceLanguage = selected.optString("from", TranslateLanguage.POLISH)
                 targetLanguage = selected.optString("to", TranslateLanguage.ENGLISH)
+                lastSourceLanguage = sourceLanguage
+                lastTargetLanguage = targetLanguage
                 input.setText(lastSourceText)
                 result.text = lastTranslatedText
                 directionButton.text = directionLabel()
