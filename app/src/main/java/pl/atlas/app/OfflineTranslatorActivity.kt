@@ -82,9 +82,28 @@ class OfflineTranslatorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        restoreSettings()
         render()
         createTranslator()
         initializeTextToSpeech()
+    }
+
+    private fun restoreSettings() {
+        val savedSource = storage.getString("source_language", TranslateLanguage.POLISH)
+        val savedTarget = storage.getString("target_language", TranslateLanguage.ENGLISH)
+        if (savedSource in supportedLanguages && savedTarget in supportedLanguages && savedSource != savedTarget) {
+            sourceLanguage = savedSource!!
+            targetLanguage = savedTarget!!
+        }
+        conversationMode = storage.getBoolean("conversation_mode", false)
+    }
+
+    private fun persistSettings() {
+        storage.edit()
+            .putString("source_language", sourceLanguage)
+            .putString("target_language", targetLanguage)
+            .putBoolean("conversation_mode", conversationMode)
+            .apply()
     }
 
     private fun createTranslator() {
@@ -121,6 +140,7 @@ class OfflineTranslatorActivity : Activity() {
                 val oldSource = sourceLanguage
                 sourceLanguage = targetLanguage
                 targetLanguage = oldSource
+                persistSettings()
                 text = directionLabel()
                 result.text = "Tutaj pojawi się tłumaczenie."
                 lastSourceText = ""
@@ -147,6 +167,7 @@ class OfflineTranslatorActivity : Activity() {
             setOnClickListener {
                 conversationMode = !conversationMode
                 text = if (conversationMode) "TRYB ROZMOWY: WŁĄCZONY" else "TRYB ROZMOWY: WYŁĄCZONY"
+                persistSettings()
                 status.text = if (conversationMode) {
                     "Tryb rozmowy aktywny. Po każdym tłumaczeniu kierunek zmieni się dla drugiej osoby."
                 } else {
@@ -453,6 +474,7 @@ class OfflineTranslatorActivity : Activity() {
                             val previousSource = sourceLanguage
                             sourceLanguage = targetLanguage
                             targetLanguage = previousSource
+                            persistSettings()
                             directionButton.text = directionLabel()
                             createTranslator()
                             input.text.clear()
@@ -551,6 +573,7 @@ class OfflineTranslatorActivity : Activity() {
                 lastTranslatedText = selected.optString("translated")
                 sourceLanguage = selected.optString("from", TranslateLanguage.POLISH)
                 targetLanguage = selected.optString("to", TranslateLanguage.ENGLISH)
+                persistSettings()
                 lastSourceLanguage = sourceLanguage
                 lastTargetLanguage = targetLanguage
                 input.setText(lastSourceText)
@@ -599,6 +622,7 @@ class OfflineTranslatorActivity : Activity() {
                     .setItems(targetLabels) { _, targetIndex ->
                         sourceLanguage = selectedSource
                         targetLanguage = targetLanguages[targetIndex]
+                        persistSettings()
                         lastSourceText = ""
                         lastTranslatedText = ""
                         result.text = "Tutaj pojawi się tłumaczenie."
@@ -617,14 +641,11 @@ class OfflineTranslatorActivity : Activity() {
         status.text = "Sprawdzam dostępność modeli językowych…"
         val manager = RemoteModelManager.getInstance()
         val states = mutableMapOf<String, Boolean>()
-        val languagesToCheck = supportedLanguages.filter { it != TranslateLanguage.ENGLISH }
+        val languagesToCheck = supportedLanguages
         fun checkNext(index: Int) {
             if (index >= languagesToCheck.size) {
                 val labels = supportedLanguages.map { language ->
-                    val state = when (language) {
-                        TranslateLanguage.ENGLISH -> "wbudowany / dostępny"
-                        else -> if (states[language] == true) "pobrany" else "niepobrany"
-                    }
+                    val state = if (states[language] == true) "pobrany" else "niepobrany"
                     "${languageName(language)} — $state"
                 }.toTypedArray()
                 status.text = "Stan pakietów językowych sprawdzony."
@@ -652,14 +673,6 @@ class OfflineTranslatorActivity : Activity() {
     }
 
     private fun manageLanguagePack(language: String) {
-        if (language == TranslateLanguage.ENGLISH) {
-            AlertDialog.Builder(this)
-                .setTitle("Angielski")
-                .setMessage("Model angielski jest wbudowany w mechanizm ML Kit. Nie wymaga osobnego pobierania ani ręcznego usuwania.")
-                .setPositiveButton("OK", null)
-                .show()
-            return
-        }
         val model = TranslateRemoteModel.Builder(language).build()
         val manager = RemoteModelManager.getInstance()
         manager.isModelDownloaded(model)
