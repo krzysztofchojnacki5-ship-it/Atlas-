@@ -99,7 +99,7 @@ class OfflineTranslatorActivity : Activity() {
             gravity = android.view.Gravity.TOP
             setPadding(14, 12, 14, 12)
         }
-        root.addView(input, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(input, LinearLayout.LayoutParams(-1, dp(150)))
 
         translateButton = Button(this).apply {
             text = "TŁUMACZ"
@@ -123,7 +123,7 @@ class OfflineTranslatorActivity : Activity() {
             minLines = 4
             textIsSelectable = true
         }
-        root.addView(result, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(result, LinearLayout.LayoutParams(-1, dp(130)))
         root.addView(Button(this).apply {
             text = "WRÓĆ DO ATLAS"
             setOnClickListener { finish() }
@@ -172,7 +172,7 @@ class OfflineTranslatorActivity : Activity() {
         translateButton.text = "TŁUMACZ"
     }
 
-    private fun directionLabel(): String =
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()\n\n    private fun directionLabel(): String =
         "${languageName(sourceLanguage)}  ⇄  ${languageName(targetLanguage)}  •  ZMIEŃ KIERUNEK"
 
     private fun languageName(language: String): String = when (language) {
