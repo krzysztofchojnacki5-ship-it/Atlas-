@@ -26,6 +26,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
@@ -134,6 +136,11 @@ class OfflineTranslatorActivity : Activity() {
             setOnClickListener { selectLanguages() }
         }
         root.addView(languageButton)
+
+        root.addView(Button(this).apply {
+            text = "ZARZĄDZAJ PAKIETAMI JĘZYKOWYMI"
+            setOnClickListener { showLanguagePacks() }
+        })
 
         conversationButton = Button(this).apply {
             text = "TRYB ROZMOWY: WYŁĄCZONY"
@@ -604,6 +611,109 @@ class OfflineTranslatorActivity : Activity() {
             }
             .setNegativeButton("ANULUJ", null)
             .show()
+    }
+
+    private fun showLanguagePacks() {
+        status.text = "Sprawdzam dostępność modeli językowych…"
+        val manager = RemoteModelManager.getInstance()
+        val states = mutableMapOf<String, Boolean>()
+        val languagesToCheck = supportedLanguages.filter { it != TranslateLanguage.ENGLISH }
+        fun checkNext(index: Int) {
+            if (index >= languagesToCheck.size) {
+                val labels = supportedLanguages.map { language ->
+                    val state = when (language) {
+                        TranslateLanguage.ENGLISH -> "wbudowany / dostępny"
+                        else -> if (states[language] == true) "pobrany" else "niepobrany"
+                    }
+                    "${languageName(language)} — $state"
+                }.toTypedArray()
+                status.text = "Stan pakietów językowych sprawdzony."
+                AlertDialog.Builder(this)
+                    .setTitle("Pakiety tłumaczeń na urządzeniu")
+                    .setItems(labels) { _, selected ->
+                        manageLanguagePack(supportedLanguages[selected])
+                    }
+                    .setNegativeButton("ZAMKNIJ", null)
+                    .show()
+                return
+            }
+            val language = languagesToCheck[index]
+            val model = TranslateRemoteModel.Builder(language).build()
+            manager.isModelDownloaded(model)
+                .addOnSuccessListener { downloaded ->
+                    states[language] = downloaded
+                    checkNext(index + 1)
+                }
+                .addOnFailureListener { error ->
+                    status.text = "Nie udało się sprawdzić modelu ${languageName(language)}: ${error.localizedMessage ?: "błąd"}"
+                }
+        }
+        checkNext(0)
+    }
+
+    private fun manageLanguagePack(language: String) {
+        if (language == TranslateLanguage.ENGLISH) {
+            AlertDialog.Builder(this)
+                .setTitle("Angielski")
+                .setMessage("Model angielski jest wbudowany w mechanizm ML Kit. Nie wymaga osobnego pobierania ani ręcznego usuwania.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val model = TranslateRemoteModel.Builder(language).build()
+        val manager = RemoteModelManager.getInstance()
+        manager.isModelDownloaded(model)
+            .addOnSuccessListener { downloaded ->
+                val message = if (downloaded) {
+                    "Pakiet ${languageName(language)} jest pobrany. Możesz go pozostawić na urządzeniu albo usunąć, aby zwolnić pamięć."
+                } else {
+                    "Pakiet ${languageName(language)} nie jest pobrany. Pobranie wymaga połączenia Wi-Fi."
+                }
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle("Pakiet ${languageName(language)}")
+                    .setMessage(message)
+                if (!downloaded) {
+                    dialog.setPositiveButton("POBIERZ PRZEZ WI-FI") { _, _ ->
+                        status.text = "Pobieram pakiet ${languageName(language)} przez Wi-Fi…"
+                        val conditions = DownloadConditions.Builder().requireWifi().build()
+                        manager.download(model, conditions)
+                            .addOnSuccessListener {
+                                status.text = "Pakiet ${languageName(language)} został pobrany. Możesz tłumaczyć offline."
+                                Toast.makeText(this, "Pakiet językowy gotowy.", Toast.LENGTH_LONG).show()
+                            }
+                            .addOnFailureListener { error ->
+                                status.text = "Pobieranie nie powiodło się: ${error.localizedMessage ?: "błąd"}"
+                            }
+                    }
+                } else {
+                    dialog.setPositiveButton("USUŃ PAKIET") { _, _ ->
+                        if (!translateButton.isEnabled) {
+                            Toast.makeText(this, "Poczekaj na zakończenie tłumaczenia.", Toast.LENGTH_SHORT).show()
+                            return@setPositiveButton
+                        }
+                        val activePairUsesLanguage = sourceLanguage == language || targetLanguage == language
+                        if (activePairUsesLanguage) {
+                            translator?.close()
+                            translator = null
+                        }
+                        status.text = "Usuwam pakiet ${languageName(language)}…"
+                        manager.deleteDownloadedModel(model)
+                            .addOnSuccessListener {
+                                if (activePairUsesLanguage) createTranslator()
+                                status.text = "Pakiet ${languageName(language)} usunięty z urządzenia."
+                                Toast.makeText(this, "Pakiet językowy usunięty.", Toast.LENGTH_LONG).show()
+                            }
+                            .addOnFailureListener { error ->
+                                if (activePairUsesLanguage) createTranslator()
+                                status.text = "Nie udało się usunąć pakietu: ${error.localizedMessage ?: "błąd"}"
+                            }
+                    }
+                }
+                dialog.setNegativeButton("ANULUJ", null).show()
+            }
+            .addOnFailureListener { error ->
+                status.text = "Nie można sprawdzić pakietu: ${error.localizedMessage ?: "błąd"}"
+            }
     }
 
     private fun speechLanguageTag(language: String): String = when (language) {
