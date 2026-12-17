@@ -1,0 +1,178 @@
+package pl.atlas.translator
+
+import android.content.Context
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import org.vosk.android.SpeechService
+import org.vosk.android.RecognitionListener
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.ZipInputStream
+
+/**
+ * Fully local speech-to-text engine. Models are downloaded once and kept in app-private storage.
+ * No audio is sent to a remote service.
+ */
+internal class OfflineSpeechEngine(
+    context: Context,
+    private val onStatus: (String) -> Unit,
+    private val onText: (String) -> Unit
+) {
+    private val appContext = context.applicationContext
+    private val executor = Executors.newSingleThreadExecutor()
+    private val downloading = AtomicBoolean(false)
+    private var model: Model? = null
+    private var service: SpeechService? = null
+
+    private fun key(language: String) = when (language) {
+        "pl" -> "pl"
+        "en" -> "en"
+        "de" -> "de"
+        else -> "pl"
+    }
+
+    private fun modelUrl(language: String) = when (key(language)) {
+        "pl" -> "https://alphacephei.com/vosk/models/vosk-model-small-pl-0.22.zip"
+        "en" -> "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+        else -> "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip"
+    }
+
+    private fun directory(language: String) =
+        File(appContext.filesDir, "speech-models/${key(language)}")
+
+    fun isInstalled(language: String): Boolean {
+        val root = directory(language)
+        return File(root, "am/final.mdl").isFile && File(root, "conf").isDirectory
+    }
+
+    fun download(language: String) {
+        if (isInstalled(language)) {
+            onStatus("Pakiet rozpoznawania mowy jest już zainstalowany.")
+            return
+        }
+        if (!downloading.compareAndSet(false, true)) {
+            onStatus("Trwa już pobieranie pakietu mowy.")
+            return
+        }
+        onStatus("Pobieram model mowy. To jednorazowe pobranie wymaga internetu.")
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            val archive = File(appContext.cacheDir, "vosk-${key(language)}.zip.part")
+            val staging = File(appContext.filesDir, "speech-models/${key(language)}-staging")
+            try {
+                staging.deleteRecursively()
+                connection = (URL(modelUrl(language)).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 20000
+                    readTimeout = 90000
+                    instanceFollowRedirects = true
+                    connect()
+                }
+                check(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
+                connection.inputStream.use { input ->
+                    FileOutputStream(archive).use { output -> input.copyTo(output) }
+                }
+                staging.mkdirs()
+                ZipInputStream(BufferedInputStream(archive.inputStream())).use { zip ->
+                    var entry = zip.nextEntry
+                    while (entry != null) {
+                        val relative = entry.name.substringAfter('/', entry.name)
+                        if (relative.isNotBlank()) {
+                            val output = File(staging, relative)
+                            check(output.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
+                                "Nieprawidłowa ścieżka w archiwum"
+                            }
+                            if (entry.isDirectory) output.mkdirs() else {
+                                output.parentFile?.mkdirs()
+                                FileOutputStream(output).use { zip.copyTo(it) }
+                            }
+                        }
+                        zip.closeEntry()
+                        entry = zip.nextEntry
+                    }
+                }
+                val root = if (File(staging, "am/final.mdl").isFile) staging
+                    else staging.listFiles()?.firstOrNull { File(it, "am/final.mdl").isFile }
+                        ?: error("Archiwum nie zawiera kompletnego modelu")
+                check(File(root, "conf").isDirectory) { "Model nie zawiera konfiguracji" }
+                val destination = directory(language)
+                destination.deleteRecursively()
+                destination.parentFile?.mkdirs()
+                if (!root.renameTo(destination)) root.copyRecursively(destination, overwrite = true)
+                check(isInstalled(language)) { "Weryfikacja zainstalowanego modelu nie powiodła się" }
+                onStatus("Model mowy zainstalowany. Dyktowanie działa teraz bez internetu.")
+            } catch (error: Exception) {
+                staging.deleteRecursively()
+                onStatus("Pobieranie modelu mowy nie powiodło się: ${error.localizedMessage ?: "błąd"}")
+            } finally {
+                archive.delete()
+                connection?.disconnect()
+                downloading.set(false)
+            }
+        }
+    }
+
+    fun start(language: String) {
+        if (!isInstalled(language)) {
+            onStatus("Brak lokalnego modelu mowy. Pobierz pakiet dla wybranego języka.")
+            return
+        }
+        stop()
+        onStatus("Uruchamiam lokalne rozpoznawanie mowy…")
+        executor.execute {
+            try {
+                val loaded = Model(directory(language).absolutePath)
+                model = loaded
+                val recognizer = Recognizer(loaded, 16000.0f)
+                val speech = SpeechService(recognizer, 16000.0f)
+                service = speech
+                speech.startListening(object : RecognitionListener {
+                    override fun onPartialResult(hypothesis: String?) {
+                        val text = parse(hypothesis)
+                        if (text.isNotBlank()) onStatus("Słucham… $text")
+                    }
+                    override fun onResult(hypothesis: String?) = deliver(hypothesis)
+                    override fun onFinalResult(hypothesis: String?) = deliver(hypothesis)
+                    override fun onError(exception: Exception?) {
+                        onStatus("Błąd rozpoznawania mowy: ${exception?.localizedMessage ?: "nieznany błąd"}")
+                        stop()
+                    }
+                    override fun onTimeout() {
+                        onStatus("Nasłuchiwanie zakończone.")
+                        stop()
+                    }
+                })
+                onStatus("DYKTOWANIE OFFLINE AKTYWNE. Mów teraz.")
+            } catch (error: Exception) {
+                onStatus("Nie można uruchomić modelu mowy: ${error.localizedMessage ?: "błąd"}")
+            }
+        }
+    }
+
+    private fun parse(json: String?): String = try {
+        JSONObject(json ?: "{}").optString("text")
+    } catch (_: Exception) { "" }
+
+    private fun deliver(json: String?) {
+        val text = parse(json)
+        if (text.isNotBlank()) onText(text)
+    }
+
+    fun stop() {
+        try { service?.stop() } catch (_: Exception) { }
+        try { service?.shutdown() } catch (_: Exception) { }
+        service = null
+    }
+
+    fun close() {
+        stop()
+        try { model?.close() } catch (_: Exception) { }
+        model = null
+        executor.shutdownNow()
+    }
+}
