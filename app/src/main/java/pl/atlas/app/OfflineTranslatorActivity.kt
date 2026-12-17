@@ -7,6 +7,8 @@ import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -24,6 +26,7 @@ import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * On-device Polish/English translator.
@@ -35,6 +38,8 @@ class OfflineTranslatorActivity : Activity() {
     private var targetLanguage = TranslateLanguage.ENGLISH
     private var translator: Translator? = null
     private var textRecognizer: TextRecognizer? = null
+    private var textToSpeech: TextToSpeech? = null
+    private var ttsInitialized = false
     private val ocrRequestCode = 4108
     private lateinit var status: TextView
     private lateinit var input: EditText
@@ -53,6 +58,7 @@ class OfflineTranslatorActivity : Activity() {
         super.onCreate(savedInstanceState)
         render()
         createTranslator()
+        initializeTextToSpeech()
     }
 
     private fun createTranslator() {
@@ -143,6 +149,10 @@ class OfflineTranslatorActivity : Activity() {
         root.addView(result, LinearLayout.LayoutParams(-1, dp(130)))
 
         root.addView(Button(this).apply {
+            text = "ODCZYTAJ WYNIK — GŁOS OFFLINE"
+            setOnClickListener { speakResultOffline() }
+        })
+        root.addView(Button(this).apply {
             text = "OCR — ODCZYTAJ TEKST ZE ZDJĘCIA"
             setOnClickListener { chooseImageForOcr() }
         })
@@ -167,6 +177,43 @@ class OfflineTranslatorActivity : Activity() {
             setOnClickListener { finish() }
         })
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun initializeTextToSpeech() {
+        textToSpeech = TextToSpeech(this) { resultCode ->
+            ttsInitialized = resultCode == TextToSpeech.SUCCESS
+            if (!ttsInitialized) {
+                status.text = "Syntezator mowy systemu Android jest niedostępny."
+            }
+        }
+    }
+
+    private fun speakResultOffline() {
+        val text = result.text.toString().trim()
+        if (text.isBlank() || text == "Tutaj pojawi się tłumaczenie.") {
+            Toast.makeText(this, "Najpierw wykonaj tłumaczenie.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val engine = textToSpeech
+        if (!ttsInitialized || engine == null) {
+            Toast.makeText(this, "Syntezator mowy nie jest jeszcze gotowy.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val languageCode = if (targetLanguage == TranslateLanguage.ENGLISH) "en" else "pl"
+        val offlineVoice: Voice? = engine.voices?.firstOrNull {
+            it.locale.language == languageCode && !it.isNetworkConnectionRequired
+        }
+        if (offlineVoice == null) {
+            Toast.makeText(
+                this,
+                "Brak zainstalowanego głosu offline dla języka ${languageName(targetLanguage)}. Pobierz głos offline w ustawieniach syntezatora Androida.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        engine.voice = offlineVoice
+        engine.language = offlineVoice.locale
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atlas-offline-result")
     }
 
     private fun chooseImageForOcr() {
@@ -365,6 +412,9 @@ class OfflineTranslatorActivity : Activity() {
         translator = null
         textRecognizer?.close()
         textRecognizer = null
+        textToSpeech?.stop()
+        textToSpeech?.shutdown()
+        textToSpeech = null
         super.onDestroy()
     }
 }
