@@ -1,5 +1,6 @@
 package pl.atlas.app
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
@@ -7,6 +8,11 @@ import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.content.pm.PackageManager
+import android.os.Build
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.widget.Button
@@ -40,6 +46,8 @@ class OfflineTranslatorActivity : Activity() {
     private var textRecognizer: TextRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsInitialized = false
+    private var speechRecognizer: SpeechRecognizer? = null
+    private val speechPermissionRequestCode = 4109
     private val ocrRequestCode = 4108
     private lateinit var status: TextView
     private lateinit var input: EditText
@@ -149,6 +157,10 @@ class OfflineTranslatorActivity : Activity() {
         root.addView(result, LinearLayout.LayoutParams(-1, dp(130)))
 
         root.addView(Button(this).apply {
+            text = "DYKTUJ — ROZPOZNAWANIE OFFLINE"
+            setOnClickListener { startOfflineDictation() }
+        })
+        root.addView(Button(this).apply {
             text = "ODCZYTAJ WYNIK — GŁOS OFFLINE"
             setOnClickListener { speakResultOffline() }
         })
@@ -177,6 +189,81 @@ class OfflineTranslatorActivity : Activity() {
             setOnClickListener { finish() }
         })
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun startOfflineDictation() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            Toast.makeText(this, "Rozpoznawanie offline wymaga Androida 12 lub nowszego.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), speechPermissionRequestCode)
+            return
+        }
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            Toast.makeText(
+                this,
+                "System nie udostępnia lokalnego rozpoznawania mowy. Sprawdź, czy w usługach rozpoznawania mowy jest pobrany pakiet offline.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        speechRecognizer?.destroy()
+        speechRecognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { recognizer ->
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    status.text = "Słucham… mów teraz."
+                }
+                override fun onBeginningOfSpeech() {
+                    status.text = "Rozpoznaję mowę lokalnie…"
+                }
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() {
+                    status.text = "Przetwarzam nagranie na urządzeniu…"
+                }
+                override fun onError(error: Int) {
+                    status.text = "Rozpoznawanie mowy nie powiodło się (kod $error)."
+                }
+                override fun onResults(results: Bundle?) {
+                    val recognized = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                    if (recognized.isNullOrBlank()) {
+                        status.text = "Nie rozpoznano wypowiedzi."
+                    } else {
+                        input.setText(recognized)
+                        input.setSelection(input.text.length)
+                        status.text = "Dyktowanie offline zakończone. Sprawdź tekst i wybierz TŁUMACZ."
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            val languageTag = if (sourceLanguage == TranslateLanguage.ENGLISH) "en-US" else "pl-PL"
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            }
+            recognizer.startListening(intent)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == speechPermissionRequestCode) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                startOfflineDictation()
+            } else {
+                Toast.makeText(this, "Bez zgody na mikrofon dyktowanie nie zadziała.", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun initializeTextToSpeech() {
@@ -415,6 +502,9 @@ class OfflineTranslatorActivity : Activity() {
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         textToSpeech = null
+        speechRecognizer?.cancel()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
         super.onDestroy()
     }
 }
