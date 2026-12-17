@@ -314,7 +314,7 @@ class OfflineTranslatorActivity : Activity() {
             Toast.makeText(this, "Syntezator mowy nie jest jeszcze gotowy.", Toast.LENGTH_SHORT).show()
             return
         }
-        val languageCode = if (targetLanguage == TranslateLanguage.ENGLISH) "en" else "pl"
+        val languageCode = if (lastTargetLanguage == TranslateLanguage.ENGLISH) "en" else "pl"
         val offlineVoice: Voice? = engine.voices?.firstOrNull {
             it.locale.language == languageCode && !it.isNetworkConnectionRequired
         }
