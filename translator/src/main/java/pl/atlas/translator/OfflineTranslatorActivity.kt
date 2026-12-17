@@ -118,7 +118,46 @@ class OfflineTranslatorActivity : Activity() {
             .setTargetLanguage(targetLanguage)
             .build()
         translator = Translation.getClient(options)
-        status.text = "Model ${languageName(sourceLanguage)} → ${languageName(targetLanguage)}. Gotowy do pobrania."
+        updateModelReadiness(sourceLanguage, targetLanguage)
+    }
+
+    /**
+     * Report the actual offline readiness of the selected language pair.
+     * ML Kit stores language models independently, so both sides must be present
+     * before this pair can be used without a network connection.
+     */
+    private fun updateModelReadiness(source: String, target: String) {
+        val manager = RemoteModelManager.getInstance()
+        val sourceModel = TranslateRemoteModel.Builder(source).build()
+        val targetModel = TranslateRemoteModel.Builder(target).build()
+
+        manager.isModelDownloaded(sourceModel)
+            .addOnSuccessListener { sourceReady ->
+                if (isFinishing || isDestroyed || sourceLanguage != source || targetLanguage != target) return@addOnSuccessListener
+                manager.isModelDownloaded(targetModel)
+                    .addOnSuccessListener { targetReady ->
+                        if (isFinishing || isDestroyed || sourceLanguage != source || targetLanguage != target) return@addOnSuccessListener
+                        status.text = if (sourceReady && targetReady) {
+                            "OFFLINE GOTOWY • ${languageName(source)} → ${languageName(target)}. Oba pakiety są na urządzeniu."
+                        } else {
+                            val missing = buildList {
+                                if (!sourceReady) add(languageName(source))
+                                if (!targetReady) add(languageName(target))
+                            }.joinToString(" i ")
+                            "Brak pakietu: $missing. Pobierz go przez Wi-Fi w zarządzaniu pakietami; potem tłumaczysz bez internetu."
+                        }
+                    }
+                    .addOnFailureListener { error ->
+                        if (!isFinishing && !isDestroyed && sourceLanguage == source && targetLanguage == target) {
+                            status.text = "Nie można sprawdzić pakietu ${languageName(target)}: ${error.localizedMessage ?: "błąd"}"
+                        }
+                    }
+            }
+            .addOnFailureListener { error ->
+                if (!isFinishing && !isDestroyed && sourceLanguage == source && targetLanguage == target) {
+                    status.text = "Nie można sprawdzić pakietu ${languageName(source)}: ${error.localizedMessage ?: "błąd"}"
+                }
+            }
     }
 
     private fun render() {
