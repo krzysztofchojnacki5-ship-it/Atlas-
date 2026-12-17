@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.ClipData
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.provider.MediaStore
@@ -327,6 +328,7 @@ class OfflineTranslatorActivity : Activity() {
         cameraPhotoUri = photoUri
         val captureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
             putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+            clipData = ClipData.newUri(contentResolver, "ATLAS OCR capture", photoUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
         try {
