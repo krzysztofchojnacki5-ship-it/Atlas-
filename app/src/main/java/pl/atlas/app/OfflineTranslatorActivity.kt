@@ -10,7 +10,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.google.mlkit.nl.translate.DownloadConditions
+import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
@@ -29,7 +29,7 @@ class OfflineTranslatorActivity : Activity() {
     private lateinit var result: TextView
     private lateinit var translateButton: Button
     private lateinit var directionButton: Button
-    private val background = Color.rgb(7, 17, 31)
+    private val screenBackground = Color.rgb(7, 17, 31)
     private val panel = Color.rgb(15, 35, 58)
     private val cyan = Color.rgb(22, 207, 255)
     private val white = Color.rgb(235, 245, 255)
@@ -54,7 +54,7 @@ class OfflineTranslatorActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 24, 22, 18)
-            setBackgroundColor(background)
+            setBackgroundColor(screenBackground)
         }
         root.addView(TextView(this).apply {
             text = "TŁUMACZ OFFLINE"
@@ -121,7 +121,7 @@ class OfflineTranslatorActivity : Activity() {
             setBackgroundColor(panel)
             setPadding(14, 14, 14, 14)
             minLines = 4
-            textIsSelectable = true
+            setTextIsSelectable(true)
         }
         root.addView(result, LinearLayout.LayoutParams(-1, dp(130)))
         root.addView(Button(this).apply {
@@ -172,7 +172,9 @@ class OfflineTranslatorActivity : Activity() {
         translateButton.text = "TŁUMACZ"
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()\n\n    private fun directionLabel(): String =
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun directionLabel(): String =
         "${languageName(sourceLanguage)}  ⇄  ${languageName(targetLanguage)}  •  ZMIEŃ KIERUNEK"
 
     private fun languageName(language: String): String = when (language) {
