@@ -21,5 +21,7 @@ The repository is a development bootstrap, not yet a production-ready release.
 - Integrated Google ML Kit on-device translation models. The app downloads the selected language-pair model over Wi-Fi; after successful download, translation is executed locally and does not send text to an ATLAS translation server.
 - Added direction switching and explicit model/download status.
 - Device target: Redmi A5 (3 GB physical RAM + 1 GB virtual memory); the translator does not load a separate large generative language model.
-- Not yet delivered: offline speech recognition/synthesis, camera OCR, phrasebook/history, and verification in airplane mode on the physical Redmi A5.
+- Added local translation history (up to 100 entries) and a persistent favourites list; both remain on the device.
+- Added OCR from a user-selected image using the bundled Latin ML Kit text-recognition model. OCR inference is on-device; the current UI imports an existing image and does not yet open the camera directly.
+- Not yet delivered: offline speech recognition/synthesis, direct camera capture, and verification in airplane mode on the physical Redmi A5.
 - Important runtime dependency: Google Play services must be present for ML Kit model management. First model download requires connectivity.
