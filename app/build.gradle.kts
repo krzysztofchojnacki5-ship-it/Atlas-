@@ -23,4 +23,6 @@ android {
 }
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
+    // Google ML Kit on-device translation; downloaded language models run locally.
+    implementation("com.google.mlkit:translate:17.0.3")
 }
