@@ -14,3 +14,12 @@
 - Release signing, device installation checks, and release APK.
 
 The repository is a development bootstrap, not yet a production-ready release.
+
+
+## Offline translator — first implementation slice
+- Added a dedicated Polish ↔ English translator screen in the ATLAS home menu.
+- Integrated Google ML Kit on-device translation models. The app downloads the selected language-pair model over Wi-Fi; after successful download, translation is executed locally and does not send text to an ATLAS translation server.
+- Added direction switching and explicit model/download status.
+- Device target: Redmi A5 (3 GB physical RAM + 1 GB virtual memory); the translator does not load a separate large generative language model.
+- Not yet delivered: offline speech recognition/synthesis, camera OCR, phrasebook/history, and verification in airplane mode on the physical Redmi A5.
+- Important runtime dependency: Google Play services must be present for ML Kit model management. First model download requires connectivity.
