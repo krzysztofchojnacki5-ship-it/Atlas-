@@ -68,6 +68,8 @@ class OfflineTranslatorActivity : Activity() {
     private lateinit var translateButton: Button
     private lateinit var directionButton: Button
     private lateinit var languageButton: Button
+    private lateinit var languagePacksButton: Button
+    private var translationInProgress = false
     private val storage by lazy { getSharedPreferences("atlas_translator_local", MODE_PRIVATE) }
     private var lastSourceText = ""
     private var lastTranslatedText = ""
@@ -160,10 +162,11 @@ class OfflineTranslatorActivity : Activity() {
         }
         root.addView(languageButton)
 
-        root.addView(Button(this).apply {
+        languagePacksButton = Button(this).apply {
             text = "ZARZĄDZAJ PAKIETAMI JĘZYKOWYMI"
             setOnClickListener { showLanguagePacks() }
-        })
+        }
+        root.addView(languagePacksButton)
 
         conversationButton = Button(this).apply {
             text = "TRYB ROZMOWY: WYŁĄCZONY"
@@ -448,6 +451,7 @@ class OfflineTranslatorActivity : Activity() {
     }
 
     private fun translate() {
+        if (translationInProgress) return
         val textToTranslate = input.text.toString().trim()
         if (textToTranslate.isBlank()) {
             Toast.makeText(this, "Wpisz tekst do tłumaczenia.", Toast.LENGTH_SHORT).show()
@@ -457,7 +461,11 @@ class OfflineTranslatorActivity : Activity() {
             createTranslator()
             translator ?: return
         }
-        translateButton.isEnabled = false
+        val requestSourceLanguage = sourceLanguage
+        val requestTargetLanguage = targetLanguage
+        val swapAfterTranslation = conversationMode
+        translationInProgress = true
+        setTranslationControlsEnabled(false)
         translateButton.text = "PRZYGOTOWUJĘ MODEL…"
         status.text = "Sprawdzam model. Pierwsze pobranie wymaga internetu."
         val conditions = DownloadConditions.Builder().requireWifi().build()
@@ -470,13 +478,12 @@ class OfflineTranslatorActivity : Activity() {
                         result.text = translated
                         lastSourceText = textToTranslate
                         lastTranslatedText = translated
-                        lastSourceLanguage = sourceLanguage
-                        lastTargetLanguage = targetLanguage
-                        saveEntry("history", textToTranslate, translated, keepDuplicates = true, fromLanguage = lastSourceLanguage, toLanguage = lastTargetLanguage)
-                        if (conversationMode) {
-                            val previousSource = sourceLanguage
-                            sourceLanguage = targetLanguage
-                            targetLanguage = previousSource
+                        lastSourceLanguage = requestSourceLanguage
+                        lastTargetLanguage = requestTargetLanguage
+                        saveEntry("history", textToTranslate, translated, keepDuplicates = true, fromLanguage = requestSourceLanguage, toLanguage = requestTargetLanguage)
+                        if (swapAfterTranslation) {
+                            sourceLanguage = requestTargetLanguage
+                            targetLanguage = requestSourceLanguage
                             persistSettings()
                             directionButton.text = directionLabel()
                             createTranslator()
@@ -485,8 +492,7 @@ class OfflineTranslatorActivity : Activity() {
                         } else {
                             status.text = "Gotowe • tłumaczenie wykonane na urządzeniu."
                         }
-                        translateButton.isEnabled = true
-                        translateButton.text = "TŁUMACZ"
+                        finishTranslationUi()
                     }
                     .addOnFailureListener { error ->
                         showFailure("Nie udało się przetłumaczyć tekstu", error)
@@ -608,6 +614,20 @@ class OfflineTranslatorActivity : Activity() {
     private fun showFailure(message: String, error: Exception) {
         status.text = message
         result.text = "Błąd: ${error.localizedMessage ?: "nieznany błąd"}"
+        finishTranslationUi()
+    }
+
+    private fun setTranslationControlsEnabled(enabled: Boolean) {
+        directionButton.isEnabled = enabled
+        languageButton.isEnabled = enabled
+        languagePacksButton.isEnabled = enabled
+        conversationButton.isEnabled = enabled
+        input.isEnabled = enabled
+    }
+
+    private fun finishTranslationUi() {
+        translationInProgress = false
+        setTranslationControlsEnabled(true)
         translateButton.isEnabled = true
         translateButton.text = "TŁUMACZ"
     }
