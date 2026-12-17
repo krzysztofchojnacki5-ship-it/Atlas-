@@ -58,6 +58,7 @@ class OfflineTranslatorActivity : Activity() {
     private var textToSpeech: TextToSpeech? = null
     private var ttsInitialized = false
     private var speechRecognizer: SpeechRecognizer? = null
+    private var offlineSpeechEngine: OfflineSpeechEngine? = null
     private val speechPermissionRequestCode = 4109
     private val ocrRequestCode = 4108
     private val cameraRequestCode = 4110
@@ -88,6 +89,17 @@ class OfflineTranslatorActivity : Activity() {
         render()
         createTranslator()
         initializeTextToSpeech()
+        offlineSpeechEngine = OfflineSpeechEngine(this, { message ->
+            runOnUiThread { if (!isFinishing && !isDestroyed) status.text = message }
+        }, { recognized ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    input.setText(if (input.text.isNullOrBlank()) recognized else input.text.toString() + " " + recognized)
+                    input.setSelection(input.text.length)
+                    status.text = "Rozpoznano lokalnie. Możesz kontynuować dyktowanie lub nacisnąć TŁUMACZ."
+                }
+            }
+        })
     }
 
     private fun restoreSettings() {
@@ -266,6 +278,10 @@ class OfflineTranslatorActivity : Activity() {
         root.addView(result, LinearLayout.LayoutParams(-1, dp(130)))
 
         root.addView(Button(this).apply {
+            text = "PAKIETY DYKTOWANIA OFFLINE"
+            setOnClickListener { showSpeechLanguagePacks() }
+        })
+        root.addView(Button(this).apply {
             text = "DYKTUJ — ROZPOZNAWANIE OFFLINE"
             setOnClickListener { startOfflineDictation() }
         })
@@ -304,65 +320,37 @@ class OfflineTranslatorActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
+    private fun showSpeechLanguagePacks() {
+        val engine = offlineSpeechEngine ?: return
+        val languages = supportedLanguages
+        val labels = languages.map { language ->
+            "${languageName(language)} — ${if (engine.isInstalled(language)) "gotowy offline" else "do pobrania"}"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pakiety rozpoznawania mowy")
+            .setItems(labels) { _, index -> engine.download(languages[index]) }
+            .setNegativeButton("ZAMKNIJ", null)
+            .show()
+    }
+
     private fun startOfflineDictation() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            Toast.makeText(this, "Rozpoznawanie offline wymaga Androida 12 lub nowszego.", Toast.LENGTH_LONG).show()
-            return
-        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), speechPermissionRequestCode)
             return
         }
-        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            Toast.makeText(
-                this,
-                "System nie udostępnia lokalnego rozpoznawania mowy. Sprawdź, czy w usługach rozpoznawania mowy jest pobrany pakiet offline.",
-                Toast.LENGTH_LONG
-            ).show()
+        val engine = offlineSpeechEngine ?: return
+        if (!engine.isInstalled(sourceLanguage)) {
+            AlertDialog.Builder(this)
+                .setTitle("Brak pakietu dyktowania")
+                .setMessage("Pobierz jednorazowo lokalny model dla języka ${languageName(sourceLanguage)}. Po instalacji dyktowanie nie wymaga internetu.")
+                .setPositiveButton("POBIERZ MODEL") { _, _ -> engine.download(sourceLanguage) }
+                .setNegativeButton("ANULUJ", null)
+                .show()
             return
         }
-        speechRecognizer?.destroy()
-        speechRecognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { recognizer ->
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    status.text = "Słucham… mów teraz."
-                }
-                override fun onBeginningOfSpeech() {
-                    status.text = "Rozpoznaję mowę lokalnie…"
-                }
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() {
-                    status.text = "Przetwarzam nagranie na urządzeniu…"
-                }
-                override fun onError(error: Int) {
-                    status.text = "Rozpoznawanie mowy nie powiodło się (kod $error)."
-                }
-                override fun onResults(results: Bundle?) {
-                    val recognized = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                    if (recognized.isNullOrBlank()) {
-                        status.text = "Nie rozpoznano wypowiedzi."
-                    } else {
-                        input.setText(recognized)
-                        input.setSelection(input.text.length)
-                        status.text = "Dyktowanie offline zakończone. Sprawdź tekst i wybierz TŁUMACZ."
-                    }
-                }
-                override fun onPartialResults(partialResults: Bundle?) = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            })
-            val languageTag = speechLanguageTag(sourceLanguage)
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            }
-            recognizer.startListening(intent)
-        }
+        engine.start(sourceLanguage)
     }
+
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -825,6 +813,8 @@ class OfflineTranslatorActivity : Activity() {
         speechRecognizer?.cancel()
         speechRecognizer?.destroy()
         speechRecognizer = null
+        offlineSpeechEngine?.close()
+        offlineSpeechEngine = null
         super.onDestroy()
     }
 }
