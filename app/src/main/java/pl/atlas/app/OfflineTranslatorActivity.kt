@@ -4,7 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.provider.MediaStore
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -15,6 +17,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import androidx.core.content.FileProvider
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -33,6 +36,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.io.File
 
 /**
  * On-device Polish/English translator.
@@ -49,6 +53,8 @@ class OfflineTranslatorActivity : Activity() {
     private var speechRecognizer: SpeechRecognizer? = null
     private val speechPermissionRequestCode = 4109
     private val ocrRequestCode = 4108
+    private val cameraRequestCode = 4110
+    private var cameraPhotoUri: Uri? = null
     private lateinit var status: TextView
     private lateinit var input: EditText
     private lateinit var result: TextView
@@ -165,7 +171,11 @@ class OfflineTranslatorActivity : Activity() {
             setOnClickListener { speakResultOffline() }
         })
         root.addView(Button(this).apply {
-            text = "OCR — ODCZYTAJ TEKST ZE ZDJĘCIA"
+            text = "ZDJĘCIE APARATEM — OCR"
+            setOnClickListener { capturePhotoForOcr() }
+        })
+        root.addView(Button(this).apply {
+            text = "OCR — ODCZYTAJ TEKST Z GALERII"
             setOnClickListener { chooseImageForOcr() }
         })
         root.addView(Button(this).apply {
@@ -311,11 +321,42 @@ class OfflineTranslatorActivity : Activity() {
         startActivityForResult(picker, ocrRequestCode)
     }
 
-    @Deprecated("Using the Storage Access Framework result callback for broad Android compatibility.")
+    private fun capturePhotoForOcr() {
+        val photoFile = File(cacheDir, "atlas_ocr_${System.currentTimeMillis()}.jpg")
+        val photoUri = FileProvider.getUriForFile(this, "$" + "{packageName}.fileprovider", photoFile)
+        cameraPhotoUri = photoUri
+        val captureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(captureIntent, cameraRequestCode)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Nie znaleziono aplikacji aparatu.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun chooseImageForOcr() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        startActivityForResult(picker, ocrRequestCode)
+    }
+
+    @Deprecated("Using Android activity result callbacks for broad device compatibility.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != ocrRequestCode || resultCode != RESULT_OK) return
-        val imageUri: Uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        val imageUri = when (requestCode) {
+            cameraRequestCode -> cameraPhotoUri
+            ocrRequestCode -> data?.data
+            else -> null
+        } ?: return
+        processImageForOcr(imageUri)
+    }
+
+    private fun processImageForOcr(imageUri: Uri) {
         status.text = "Odczytuję tekst ze zdjęcia lokalnie…"
         try {
             val image = InputImage.fromFilePath(this, imageUri)
