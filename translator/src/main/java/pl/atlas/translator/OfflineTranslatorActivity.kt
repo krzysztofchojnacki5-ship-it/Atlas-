@@ -564,6 +564,10 @@ class OfflineTranslatorActivity : Activity() {
     }
 
     private fun showSavedEntries(key: String, title: String) {
+        if (translationInProgress) {
+            Toast.makeText(this, "Poczekaj na zakończenie tłumaczenia.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val entries = readEntries(key)
         if (entries.isEmpty()) {
             Toast.makeText(this, "Brak zapisanych pozycji.", Toast.LENGTH_SHORT).show()
