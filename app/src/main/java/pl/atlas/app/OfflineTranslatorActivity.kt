@@ -39,13 +39,18 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * On-device Polish/English translator.
+ * On-device Polish/English/German translator.
  * Translation history and favourites are stored locally on the device.
  * Language models are downloaded once and then used locally by ML Kit.
  */
 class OfflineTranslatorActivity : Activity() {
     private var sourceLanguage = TranslateLanguage.POLISH
     private var targetLanguage = TranslateLanguage.ENGLISH
+    private val supportedLanguages = listOf(
+        TranslateLanguage.POLISH,
+        TranslateLanguage.ENGLISH,
+        TranslateLanguage.GERMAN
+    )
     private var translator: Translator? = null
     private var textRecognizer: TextRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
@@ -60,6 +65,7 @@ class OfflineTranslatorActivity : Activity() {
     private lateinit var result: TextView
     private lateinit var translateButton: Button
     private lateinit var directionButton: Button
+    private lateinit var languageButton: Button
     private val storage by lazy { getSharedPreferences("atlas_translator_local", MODE_PRIVATE) }
     private var lastSourceText = ""
     private var lastTranslatedText = ""
@@ -122,6 +128,12 @@ class OfflineTranslatorActivity : Activity() {
         }
         directionButton.text = directionLabel()
         root.addView(directionButton)
+
+        languageButton = Button(this).apply {
+            text = "WYBIERZ JĘZYKI"
+            setOnClickListener { selectLanguages() }
+        }
+        root.addView(languageButton)
 
         conversationButton = Button(this).apply {
             text = "TRYB ROZMOWY: WYŁĄCZONY"
@@ -268,7 +280,7 @@ class OfflineTranslatorActivity : Activity() {
                 override fun onPartialResults(partialResults: Bundle?) = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
-            val languageTag = if (sourceLanguage == TranslateLanguage.ENGLISH) "en-US" else "pl-PL"
+            val languageTag = speechLanguageTag(sourceLanguage)
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
@@ -314,14 +326,19 @@ class OfflineTranslatorActivity : Activity() {
             Toast.makeText(this, "Syntezator mowy nie jest jeszcze gotowy.", Toast.LENGTH_SHORT).show()
             return
         }
-        val languageCode = if (lastTargetLanguage == TranslateLanguage.ENGLISH) "en" else "pl"
+        val languageCode = when (lastTargetLanguage) {
+            TranslateLanguage.POLISH -> "pl"
+            TranslateLanguage.ENGLISH -> "en"
+            TranslateLanguage.GERMAN -> "de"
+            else -> "pl"
+        }
         val offlineVoice: Voice? = engine.voices?.firstOrNull {
             it.locale.language == languageCode && !it.isNetworkConnectionRequired
         }
         if (offlineVoice == null) {
             Toast.makeText(
                 this,
-                "Brak zainstalowanego głosu offline dla języka ${languageName(targetLanguage)}. Pobierz głos offline w ustawieniach syntezatora Androida.",
+                "Brak zainstalowanego głosu offline dla języka ${languageName(lastTargetLanguage)}. Pobierz głos offline w ustawieniach syntezatora Androida.",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -562,6 +579,40 @@ class OfflineTranslatorActivity : Activity() {
         translateButton.text = "TŁUMACZ"
     }
 
+    private fun selectLanguages() {
+        val labels = supportedLanguages.map { languageName(it) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Wybierz język, w którym wpisujesz lub mówisz")
+            .setItems(labels) { _, sourceIndex ->
+                val selectedSource = supportedLanguages[sourceIndex]
+                val targetLanguages = supportedLanguages.filter { it != selectedSource }
+                val targetLabels = targetLanguages.map { languageName(it) }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Wybierz język tłumaczenia")
+                    .setItems(targetLabels) { _, targetIndex ->
+                        sourceLanguage = selectedSource
+                        targetLanguage = targetLanguages[targetIndex]
+                        lastSourceText = ""
+                        lastTranslatedText = ""
+                        result.text = "Tutaj pojawi się tłumaczenie."
+                        directionButton.text = directionLabel()
+                        createTranslator()
+                        status.text = "Wybrano parę ${languageName(sourceLanguage)} → ${languageName(targetLanguage)}. Model zostanie pobrany przy pierwszym tłumaczeniu przez Wi-Fi."
+                    }
+                    .setNegativeButton("ANULUJ", null)
+                    .show()
+            }
+            .setNegativeButton("ANULUJ", null)
+            .show()
+    }
+
+    private fun speechLanguageTag(language: String): String = when (language) {
+        TranslateLanguage.POLISH -> "pl-PL"
+        TranslateLanguage.ENGLISH -> "en-US"
+        TranslateLanguage.GERMAN -> "de-DE"
+        else -> "pl-PL"
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun directionLabel(): String =
@@ -570,6 +621,7 @@ class OfflineTranslatorActivity : Activity() {
     private fun languageName(language: String): String = when (language) {
         TranslateLanguage.POLISH -> "POLSKI"
         TranslateLanguage.ENGLISH -> "ANGIELSKI"
+        TranslateLanguage.GERMAN -> "NIEMIECKI"
         else -> language.uppercase()
     }
 
