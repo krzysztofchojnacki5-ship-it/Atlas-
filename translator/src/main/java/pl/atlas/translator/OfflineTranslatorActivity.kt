@@ -78,6 +78,9 @@ class OfflineTranslatorActivity : Activity() {
     private var lastTargetLanguage = TranslateLanguage.ENGLISH
     private var conversationMode = false
     private lateinit var conversationButton: Button
+    private lateinit var dictationButton: Button
+    private var dictationBaseText = ""
+    private var dictationActive = false
     private val screenBackground = Color.rgb(7, 17, 31)
     private val panel = Color.rgb(15, 35, 58)
     private val cyan = Color.rgb(22, 207, 255)
@@ -90,13 +93,37 @@ class OfflineTranslatorActivity : Activity() {
         createTranslator()
         initializeTextToSpeech()
         offlineSpeechEngine = OfflineSpeechEngine(this, { message ->
-            runOnUiThread { if (!isFinishing && !isDestroyed) status.text = message }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    status.text = message
+                    if (message.startsWith("Błąd rozpoznawania") ||
+                        message.startsWith("Nie można uruchomić") ||
+                        message == "Nasłuchiwanie zakończone.") {
+                        dictationActive = false
+                        if (::dictationButton.isInitialized) dictationButton.text = "START DYKTOWANIA OFFLINE"
+                    }
+                }
+            }
         }, { recognized ->
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    input.setText(if (input.text.isNullOrBlank()) recognized else input.text.toString() + " " + recognized)
-                    input.setSelection(input.text.length)
-                    status.text = "Rozpoznano lokalnie. Możesz kontynuować dyktowanie lub nacisnąć TŁUMACZ."
+                    val clean = recognized.trim()
+                    if (clean.isNotBlank()) {
+                        input.setText(listOf(dictationBaseText, clean).filter { it.isNotBlank() }.joinToString(" "))
+                        input.setSelection(input.text.length)
+                        dictationBaseText = input.text.toString()
+                    }
+                    status.text = "Rozpoznano lokalnie. Możesz mówić dalej albo nacisnąć STOP."
+                }
+            }
+        }, { partial ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    val clean = partial.trim()
+                    if (clean.isNotBlank()) {
+                        input.setText(listOf(dictationBaseText, clean).filter { it.isNotBlank() }.joinToString(" "))
+                        input.setSelection(input.text.length)
+                    }
                 }
             }
         })
@@ -281,10 +308,13 @@ class OfflineTranslatorActivity : Activity() {
             text = "PAKIETY DYKTOWANIA OFFLINE"
             setOnClickListener { showSpeechLanguagePacks() }
         })
-        root.addView(Button(this).apply {
-            text = "DYKTUJ — ROZPOZNAWANIE OFFLINE"
-            setOnClickListener { startOfflineDictation() }
-        })
+        dictationButton = Button(this).apply {
+            text = "START DYKTOWANIA OFFLINE"
+            setOnClickListener {
+                if (dictationActive) stopOfflineDictation() else startOfflineDictation()
+            }
+        }
+        root.addView(dictationButton)
         root.addView(Button(this).apply {
             text = "ODCZYTAJ WYNIK — GŁOS OFFLINE"
             setOnClickListener { speakResultOffline() }
@@ -348,7 +378,18 @@ class OfflineTranslatorActivity : Activity() {
                 .show()
             return
         }
+        dictationBaseText = input.text.toString().trim()
+        dictationActive = true
+        dictationButton.text = "STOP — ZAKOŃCZ DYKTOWANIE"
+        status.text = "Uruchamiam mikrofon i lokalny model mowy…"
         engine.start(sourceLanguage)
+    }
+
+    private fun stopOfflineDictation() {
+        offlineSpeechEngine?.stop()
+        dictationActive = false
+        dictationButton.text = "START DYKTOWANIA OFFLINE"
+        status.text = "Dyktowanie zatrzymane. Rozpoznany tekst pozostał w polu. Naciśnij TŁUMACZ."
     }
 
 
