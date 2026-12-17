@@ -23,5 +23,7 @@ The repository is a development bootstrap, not yet a production-ready release.
 - Device target: Redmi A5 (3 GB physical RAM + 1 GB virtual memory); the translator does not load a separate large generative language model.
 - Added local translation history (up to 100 entries) and a persistent favourites list; both remain on the device.
 - Added OCR from a user-selected image using the bundled Latin ML Kit text-recognition model. OCR inference is on-device; the current UI imports an existing image and does not yet open the camera directly.
-- Not yet delivered: offline speech recognition/synthesis, direct camera capture, and verification in airplane mode on the physical Redmi A5.
+- Added optional on-device dictation through Android's on-device SpeechRecognizer (Android 12+), guarded by runtime microphone permission and system availability checks. It requires a compatible offline speech pack installed by the user; availability for Polish depends on the device's speech service.
+- Added optional speech output using only installed TTS voices marked as not requiring a network connection. If no local Polish/English voice is installed, the app explains that rather than silently using an online voice.
+- Not yet delivered: direct camera capture, an app-bundled speech model, and verification in airplane mode on the physical Redmi A5.
 - Important runtime dependency: Google Play services must be present for ML Kit model management. First model download requires connectivity.
