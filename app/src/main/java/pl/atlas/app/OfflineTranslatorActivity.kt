@@ -1,6 +1,7 @@
 package pl.atlas.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -15,10 +16,13 @@ import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * On-device Polish/English translator.
- * Models are downloaded once and then used locally by ML Kit.
+ * Translation history and favourites are stored locally on the device.
+ * Language models are downloaded once and then used locally by ML Kit.
  */
 class OfflineTranslatorActivity : Activity() {
     private var sourceLanguage = TranslateLanguage.POLISH
@@ -29,6 +33,9 @@ class OfflineTranslatorActivity : Activity() {
     private lateinit var result: TextView
     private lateinit var translateButton: Button
     private lateinit var directionButton: Button
+    private val storage by lazy { getSharedPreferences("atlas_translator_local", MODE_PRIVATE) }
+    private var lastSourceText = ""
+    private var lastTranslatedText = ""
     private val screenBackground = Color.rgb(7, 17, 31)
     private val panel = Color.rgb(15, 35, 58)
     private val cyan = Color.rgb(22, 207, 255)
@@ -76,6 +83,8 @@ class OfflineTranslatorActivity : Activity() {
                 targetLanguage = oldSource
                 text = directionLabel()
                 result.text = "Tutaj pojawi się tłumaczenie."
+                lastSourceText = ""
+                lastTranslatedText = ""
                 createTranslator()
             }
         }
@@ -124,6 +133,23 @@ class OfflineTranslatorActivity : Activity() {
             setTextIsSelectable(true)
         }
         root.addView(result, LinearLayout.LayoutParams(-1, dp(130)))
+
+        root.addView(Button(this).apply {
+            text = "ZAPISZ W ULUBIONYCH"
+            setOnClickListener { saveFavourite() }
+        })
+        root.addView(Button(this).apply {
+            text = "HISTORIA TŁUMACZEŃ"
+            setOnClickListener { showSavedEntries("history", "Historia tłumaczeń") }
+        })
+        root.addView(Button(this).apply {
+            text = "ULUBIONE ZWROTY"
+            setOnClickListener { showSavedEntries("favourites", "Ulubione zwroty") }
+        })
+        root.addView(Button(this).apply {
+            text = "WYCZYŚĆ HISTORIĘ"
+            setOnClickListener { clearHistory() }
+        })
         root.addView(Button(this).apply {
             text = "WRÓĆ DO ATLAS"
             setOnClickListener { finish() }
@@ -152,6 +178,9 @@ class OfflineTranslatorActivity : Activity() {
                 activeTranslator.translate(textToTranslate)
                     .addOnSuccessListener { translated ->
                         result.text = translated
+                        lastSourceText = textToTranslate
+                        lastTranslatedText = translated
+                        saveEntry("history", textToTranslate, translated, keepDuplicates = true)
                         status.text = "Gotowe • tłumaczenie wykonane na urządzeniu."
                         translateButton.isEnabled = true
                         translateButton.text = "TŁUMACZ"
@@ -163,6 +192,104 @@ class OfflineTranslatorActivity : Activity() {
             .addOnFailureListener { error ->
                 showFailure("Nie można pobrać modelu. Po pobraniu model działa offline. Sprawdź Wi-Fi i usługi Google Play.", error)
             }
+    }
+
+    private fun saveFavourite() {
+        if (lastSourceText.isBlank() || lastTranslatedText.isBlank()) {
+            Toast.makeText(this, "Najpierw wykonaj tłumaczenie.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val wasAlreadySaved = readEntries("favourites").any {
+            it.optString("source") == lastSourceText &&
+                it.optString("translated") == lastTranslatedText &&
+                it.optString("from") == sourceLanguage &&
+                it.optString("to") == targetLanguage
+        }
+        if (wasAlreadySaved) {
+            Toast.makeText(this, "Ten zwrot jest już w ulubionych.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        saveEntry("favourites", lastSourceText, lastTranslatedText, keepDuplicates = false)
+        Toast.makeText(this, "Zapisano zwrot lokalnie w ulubionych.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun saveEntry(key: String, source: String, translated: String, keepDuplicates: Boolean) {
+        val oldEntries = readEntries(key)
+        val updated = JSONArray()
+        updated.put(JSONObject()
+            .put("source", source)
+            .put("translated", translated)
+            .put("from", sourceLanguage)
+            .put("to", targetLanguage)
+            .put("time", System.currentTimeMillis()))
+        var copied = 0
+        for (entry in oldEntries) {
+            if (copied >= 99) break
+            if (!keepDuplicates &&
+                entry.optString("source") == source &&
+                entry.optString("translated") == translated &&
+                entry.optString("from") == sourceLanguage &&
+                entry.optString("to") == targetLanguage) continue
+            updated.put(entry)
+            copied++
+        }
+        storage.edit().putString(key, updated.toString()).apply()
+    }
+
+    private fun readEntries(key: String): List<JSONObject> {
+        return try {
+            val array = JSONArray(storage.getString(key, "[]") ?: "[]")
+            (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun showSavedEntries(key: String, title: String) {
+        val entries = readEntries(key)
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "Brak zapisanych pozycji.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = entries.map { entry ->
+            val source = entry.optString("source")
+            val translated = entry.optString("translated")
+            "${source.take(55)}  →  ${translated.take(55)}"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(labels) { _, index ->
+                val selected = entries[index]
+                lastSourceText = selected.optString("source")
+                lastTranslatedText = selected.optString("translated")
+                sourceLanguage = selected.optString("from", TranslateLanguage.POLISH)
+                targetLanguage = selected.optString("to", TranslateLanguage.ENGLISH)
+                input.setText(lastSourceText)
+                result.text = lastTranslatedText
+                directionButton.text = directionLabel()
+                createTranslator()
+                status.text = "Wczytano zapisany zwrot. Możesz go ponownie przetłumaczyć."
+            }
+            .setNegativeButton("ZAMKNIJ", null)
+            .show()
+    }
+
+    private fun clearHistory() {
+        if (readEntries("history").isEmpty()) {
+            Toast.makeText(this, "Historia jest już pusta.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Wyczyścić historię?")
+            .setMessage("Usunięte zostaną zapisane tłumaczenia. Ulubione zwroty pozostaną bez zmian.")
+            .setNegativeButton("ANULUJ", null)
+            .setPositiveButton("WYCZYŚĆ") { _, _ ->
+                storage.edit().remove("history").apply()
+                Toast.makeText(this, "Historia została wyczyszczona.", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun showFailure(message: String, error: Exception) {
