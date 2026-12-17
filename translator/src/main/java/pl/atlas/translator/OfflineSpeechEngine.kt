@@ -22,11 +22,13 @@ import java.util.zip.ZipInputStream
 internal class OfflineSpeechEngine(
     context: Context,
     private val onStatus: (String) -> Unit,
-    private val onText: (String) -> Unit
+    private val onText: (String) -> Unit,
+    private val onPartialText: (String) -> Unit
 ) {
     private val appContext = context.applicationContext
     private val executor = Executors.newSingleThreadExecutor()
     private val downloading = AtomicBoolean(false)
+    private val listening = AtomicBoolean(false)
     private var model: Model? = null
     private var service: SpeechService? = null
 
@@ -123,18 +125,32 @@ internal class OfflineSpeechEngine(
             return
         }
         stop()
+        listening.set(true)
         onStatus("Uruchamiam lokalne rozpoznawanie mowy…")
         executor.execute {
             try {
                 val loaded = Model(directory(language).absolutePath)
+                if (!listening.get()) {
+                    loaded.close()
+                    return@execute
+                }
                 model = loaded
                 val recognizer = Recognizer(loaded, 16000.0f)
                 val speech = SpeechService(recognizer, 16000.0f)
                 service = speech
+                if (!listening.get()) {
+                    speech.stop()
+                    speech.shutdown()
+                    service = null
+                    return@execute
+                }
                 speech.startListening(object : RecognitionListener {
                     override fun onPartialResult(hypothesis: String?) {
                         val text = parse(hypothesis)
-                        if (text.isNotBlank()) onStatus("Słucham… $text")
+                        if (text.isNotBlank()) {
+                            onPartialText(text)
+                            onStatus("Słucham… rozpoznano: $text")
+                        }
                     }
                     override fun onResult(hypothesis: String?) = deliver(hypothesis)
                     override fun onFinalResult(hypothesis: String?) = deliver(hypothesis)
@@ -147,7 +163,7 @@ internal class OfflineSpeechEngine(
                         stop()
                     }
                 })
-                onStatus("DYKTOWANIE OFFLINE AKTYWNE. Mów teraz.")
+                if (listening.get()) onStatus("DYKTOWANIE OFFLINE AKTYWNE. Mów teraz. Naciśnij STOP po zakończeniu.")
             } catch (error: Exception) {
                 onStatus("Nie można uruchomić modelu mowy: ${error.localizedMessage ?: "błąd"}")
             }
@@ -164,9 +180,11 @@ internal class OfflineSpeechEngine(
     }
 
     fun stop() {
-        try { service?.stop() } catch (_: Exception) { }
-        try { service?.shutdown() } catch (_: Exception) { }
+        listening.set(false)
+        val activeService = service
         service = null
+        try { activeService?.stop() } catch (_: Exception) { }
+        try { activeService?.shutdown() } catch (_: Exception) { }
     }
 
     fun close() {
