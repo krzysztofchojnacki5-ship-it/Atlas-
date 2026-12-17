@@ -2,6 +2,8 @@ package pl.atlas.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -16,6 +18,10 @@ import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,6 +34,8 @@ class OfflineTranslatorActivity : Activity() {
     private var sourceLanguage = TranslateLanguage.POLISH
     private var targetLanguage = TranslateLanguage.ENGLISH
     private var translator: Translator? = null
+    private var textRecognizer: TextRecognizer? = null
+    private val ocrRequestCode = 4108
     private lateinit var status: TextView
     private lateinit var input: EditText
     private lateinit var result: TextView
@@ -135,6 +143,10 @@ class OfflineTranslatorActivity : Activity() {
         root.addView(result, LinearLayout.LayoutParams(-1, dp(130)))
 
         root.addView(Button(this).apply {
+            text = "OCR — ODCZYTAJ TEKST ZE ZDJĘCIA"
+            setOnClickListener { chooseImageForOcr() }
+        })
+        root.addView(Button(this).apply {
             text = "ZAPISZ W ULUBIONYCH"
             setOnClickListener { saveFavourite() }
         })
@@ -155,6 +167,44 @@ class OfflineTranslatorActivity : Activity() {
             setOnClickListener { finish() }
         })
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun chooseImageForOcr() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        startActivityForResult(picker, ocrRequestCode)
+    }
+
+    @Deprecated("Using the Storage Access Framework result callback for broad Android compatibility.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != ocrRequestCode || resultCode != RESULT_OK) return
+        val imageUri: Uri = data?.data ?: return
+        status.text = "Odczytuję tekst ze zdjęcia lokalnie…"
+        try {
+            val image = InputImage.fromFilePath(this, imageUri)
+            val recognizer = textRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also {
+                textRecognizer = it
+            }
+            recognizer.process(image)
+                .addOnSuccessListener { visionText ->
+                    if (visionText.text.isBlank()) {
+                        status.text = "Nie znaleziono tekstu na zdjęciu."
+                        Toast.makeText(this, "Spróbuj wyraźniejszego zdjęcia.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        input.setText(visionText.text)
+                        input.setSelection(input.text.length)
+                        status.text = "OCR zakończony lokalnie. Sprawdź tekst i wybierz TŁUMACZ."
+                    }
+                }
+                .addOnFailureListener { error ->
+                    status.text = "Nie udało się odczytać zdjęcia: ${error.localizedMessage ?: "błąd OCR"}"
+                }
+        } catch (error: Exception) {
+            status.text = "Nie można otworzyć zdjęcia: ${error.localizedMessage ?: "błąd pliku"}"
+        }
     }
 
     private fun translate() {
@@ -313,6 +363,8 @@ class OfflineTranslatorActivity : Activity() {
     override fun onDestroy() {
         translator?.close()
         translator = null
+        textRecognizer?.close()
+        textRecognizer = null
         super.onDestroy()
     }
 }
