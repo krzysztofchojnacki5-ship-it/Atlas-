@@ -36,7 +36,6 @@ import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 import java.io.File
 
 /**
@@ -314,17 +313,15 @@ class OfflineTranslatorActivity : Activity() {
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atlas-offline-result")
     }
 
-    private fun chooseImageForOcr() {
-        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
-        }
-        startActivityForResult(picker, ocrRequestCode)
-    }
-
     private fun capturePhotoForOcr() {
         val photoFile = File(cacheDir, "atlas_ocr_${System.currentTimeMillis()}.jpg")
-        val photoUri = FileProvider.getUriForFile(this, "$" + "{packageName}.fileprovider", photoFile)
+        try {
+            photoFile.createNewFile()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Nie można przygotować pliku zdjęcia.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val photoUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", photoFile)
         cameraPhotoUri = photoUri
         val captureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
             putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
