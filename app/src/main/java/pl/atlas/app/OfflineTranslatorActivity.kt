@@ -91,9 +91,12 @@ class OfflineTranslatorActivity : Activity() {
     private fun restoreSettings() {
         val savedSource = storage.getString("source_language", TranslateLanguage.POLISH)
         val savedTarget = storage.getString("target_language", TranslateLanguage.ENGLISH)
-        if (savedSource in supportedLanguages && savedTarget in supportedLanguages && savedSource != savedTarget) {
-            sourceLanguage = savedSource!!
-            targetLanguage = savedTarget!!
+        if (savedSource != null && savedTarget != null &&
+            savedSource in supportedLanguages && savedTarget in supportedLanguages &&
+            savedSource != savedTarget
+        ) {
+            sourceLanguage = savedSource
+            targetLanguage = savedTarget
         }
         conversationMode = storage.getBoolean("conversation_mode", false)
     }
