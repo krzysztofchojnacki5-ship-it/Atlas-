@@ -159,8 +159,10 @@ internal class OfflineSpeechEngine(
                             onStatus("Słucham… rozpoznano: $text")
                         }
                     }
-                    override fun onResult(hypothesis: String?) = deliver(hypothesis)
-                    override fun onFinalResult(hypothesis: String?) = deliver(hypothesis, final = true)
+                    // Vosk emits onResult when an utterance endpoint is detected.
+                    // Use that silence boundary for hands-free turn handoff.
+                    override fun onResult(hypothesis: String?) = deliver(hypothesis, final = true)
+                    override fun onFinalResult(hypothesis: String?) = deliver(hypothesis)
                     override fun onError(exception: Exception?) {
                         onStatus("Błąd rozpoznawania mowy: ${exception?.localizedMessage ?: "nieznany błąd"}")
                         stop()
