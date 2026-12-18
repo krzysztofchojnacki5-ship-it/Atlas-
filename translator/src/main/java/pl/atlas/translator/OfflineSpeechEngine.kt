@@ -254,6 +254,18 @@ internal class OfflineSpeechEngine(
                 onReady?.invoke()
             } catch (error: Exception) {
                 staging.deleteRecursively()
+                val destination = directory(language)
+                val candidate = File(destination.parentFile, "${destination.name}.installing")
+                val backup = File(destination.parentFile, "${destination.name}.previous")
+                candidate.deleteRecursively()
+                if (backup.exists()) {
+                    if (isInstalled(language)) {
+                        backup.deleteRecursively()
+                    } else {
+                        destination.deleteRecursively()
+                        backup.renameTo(destination)
+                    }
+                }
                 if (extractionStarted) archive.delete()
                 onStatus("Pobieranie modelu mowy nie powiodło się: ${error.localizedMessage ?: "błąd"}. ${if (!extractionStarted && archive.length() > 0L) "Możesz wznowić pobieranie." else ""}")
             } finally {
