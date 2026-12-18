@@ -23,7 +23,8 @@ internal class OfflineSpeechEngine(
     context: Context,
     private val onStatus: (String) -> Unit,
     private val onText: (String) -> Unit,
-    private val onPartialText: (String) -> Unit
+    private val onPartialText: (String) -> Unit,
+    private val onFinalText: (String) -> Unit
 ) {
     private val appContext = context.applicationContext
     private val executor = Executors.newSingleThreadExecutor()
@@ -153,7 +154,7 @@ internal class OfflineSpeechEngine(
                         }
                     }
                     override fun onResult(hypothesis: String?) = deliver(hypothesis)
-                    override fun onFinalResult(hypothesis: String?) = deliver(hypothesis)
+                    override fun onFinalResult(hypothesis: String?) = deliver(hypothesis, final = true)
                     override fun onError(exception: Exception?) {
                         onStatus("Błąd rozpoznawania mowy: ${exception?.localizedMessage ?: "nieznany błąd"}")
                         stop()
@@ -174,9 +175,12 @@ internal class OfflineSpeechEngine(
         JSONObject(json ?: "{}").optString("text")
     } catch (_: Exception) { "" }
 
-    private fun deliver(json: String?) {
+    private fun deliver(json: String?, final: Boolean = false) {
         val text = parse(json)
-        if (text.isNotBlank()) onText(text)
+        if (text.isNotBlank()) {
+            onText(text)
+            if (final) onFinalText(text)
+        }
     }
 
     fun stop() {
