@@ -320,6 +320,15 @@ class OfflineTranslatorActivity : Activity() {
             setOnClickListener { speakResultOffline() }
         })
         root.addView(Button(this).apply {
+            text = "KAMERA — TŁUMACZ NA ŻYWO"
+            setOnClickListener {
+                startActivity(Intent(this@OfflineTranslatorActivity, LiveCameraTranslationActivity::class.java).apply {
+                    putExtra(LiveCameraTranslationActivity.EXTRA_SOURCE, sourceLanguage)
+                    putExtra(LiveCameraTranslationActivity.EXTRA_TARGET, targetLanguage)
+                })
+            }
+        })
+        root.addView(Button(this).apply {
             text = "ZDJĘCIE APARATEM — OCR"
             setOnClickListener { capturePhotoForOcr() }
         })
