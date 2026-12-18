@@ -571,10 +571,11 @@ class OfflineTranslatorActivity : Activity() {
         engine.voice = offlineVoice
         engine.language = offlineVoice.locale
         if (onCompleted != null) {
+            val completion = onCompleted
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
                 override fun onDone(utteranceId: String?) {
-                    runOnUiThread { if (autoConversationMode) onCompleted() }
+                    runOnUiThread { if (autoConversationMode) completion() }
                 }
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
