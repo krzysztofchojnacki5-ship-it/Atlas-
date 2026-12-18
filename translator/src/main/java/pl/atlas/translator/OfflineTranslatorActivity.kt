@@ -19,6 +19,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.FileProvider
 import android.widget.Button
 import android.widget.EditText
@@ -78,7 +79,10 @@ class OfflineTranslatorActivity : Activity() {
     private var lastSourceLanguage = TranslateLanguage.POLISH
     private var lastTargetLanguage = TranslateLanguage.ENGLISH
     private var conversationMode = false
+    private var autoConversationMode = false
+    private var pendingAutoConversationPermission = false
     private lateinit var conversationButton: Button
+    private lateinit var autoConversationButton: Button
     private lateinit var dictationButton: Button
     private var dictationBaseText = ""
     private var dictationActive = false
@@ -125,6 +129,16 @@ class OfflineTranslatorActivity : Activity() {
                         input.setText(listOf(dictationBaseText, clean).filter { it.isNotBlank() }.joinToString(" "))
                         input.setSelection(input.text.length)
                     }
+                }
+            }
+        }, { finalText ->
+            runOnUiThread {
+                if (autoConversationMode && !isFinishing && !isDestroyed) {
+                    input.setText(finalText.trim())
+                    input.setSelection(input.text.length)
+                    offlineSpeechEngine?.stop()
+                    dictationActive = false
+                    translate()
                 }
             }
         })
@@ -261,6 +275,13 @@ class OfflineTranslatorActivity : Activity() {
             }
         }
         root.addView(conversationButton)
+        autoConversationButton = Button(this).apply {
+            text = "AUTO ROZMOWA: START"
+            setOnClickListener {
+                if (autoConversationMode) stopAutoConversation() else startAutoConversation()
+            }
+        }
+        root.addView(autoConversationButton)
 
         status = TextView(this).apply {
             textSize = 13f
@@ -445,11 +466,63 @@ class OfflineTranslatorActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == speechPermissionRequestCode) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                startOfflineDictation()
+                if (pendingAutoConversationPermission) {
+                    pendingAutoConversationPermission = false
+                    startAutoConversationListening()
+                } else {
+                    startOfflineDictation()
+                }
             } else {
                 Toast.makeText(this, "Bez zgody na mikrofon dyktowanie nie zadziała.", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun startAutoConversation() {
+        if (!conversationMode) {
+            conversationMode = true
+            conversationButton.text = "TRYB ROZMOWY: WŁĄCZONY"
+            persistSettings()
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingAutoConversationPermission = true
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), speechPermissionRequestCode)
+            return
+        }
+        startAutoConversationListening()
+    }
+
+    private fun startAutoConversationListening() {
+        if (!autoConversationMode && autoConversationButton.text.toString().contains("STOP")) return
+        val engine = offlineSpeechEngine ?: return
+        if (!engine.isInstalled(sourceLanguage)) {
+            AlertDialog.Builder(this)
+                .setTitle("Brak pakietu mowy")
+                .setMessage("Pobierz lokalny model dla języka ${languageName(sourceLanguage)}. Auto rozmowa wymaga także głosu TTS offline.")
+                .setPositiveButton("POBIERZ MODEL") { _, _ -> engine.download(sourceLanguage) }
+                .setNegativeButton("ANULUJ", null)
+                .show()
+            return
+        }
+        autoConversationMode = true
+        dictationActive = true
+        dictationBaseText = ""
+        input.text.clear()
+        autoConversationButton.text = "AUTO ROZMOWA: STOP"
+        dictationButton.text = "DYKTOWANIE STEROWANE AUTO ROZMOWĄ"
+        status.text = "AUTO ROZMOWA aktywna. Mów po ${languageName(sourceLanguage)}; po zakończeniu wypowiedzi wynik zostanie przetłumaczony i odczytany."
+        engine.start(sourceLanguage)
+    }
+
+    private fun stopAutoConversation() {
+        autoConversationMode = false
+        pendingAutoConversationPermission = false
+        offlineSpeechEngine?.stop()
+        textToSpeech?.stop()
+        dictationActive = false
+        dictationButton.text = "START DYKTOWANIA OFFLINE"
+        autoConversationButton.text = "AUTO ROZMOWA: START"
+        status.text = "Auto rozmowa zatrzymana."
     }
 
     private fun initializeTextToSpeech() {
@@ -461,7 +534,7 @@ class OfflineTranslatorActivity : Activity() {
         }
     }
 
-    private fun speakResultOffline() {
+    private fun speakResultOffline(onCompleted: (() -> Unit)? = null) {
         val text = result.text.toString().trim()
         if (text.isBlank() || text == "Tutaj pojawi się tłumaczenie.") {
             Toast.makeText(this, "Najpierw wykonaj tłumaczenie.", Toast.LENGTH_SHORT).show()
@@ -470,6 +543,7 @@ class OfflineTranslatorActivity : Activity() {
         val engine = textToSpeech
         if (!ttsInitialized || engine == null) {
             Toast.makeText(this, "Syntezator mowy nie jest jeszcze gotowy.", Toast.LENGTH_SHORT).show()
+            if (onCompleted != null) stopAutoConversation()
             return
         }
         val languageCode = when (lastTargetLanguage) {
@@ -487,11 +561,26 @@ class OfflineTranslatorActivity : Activity() {
                 "Brak zainstalowanego głosu offline dla języka ${languageName(lastTargetLanguage)}. Pobierz głos offline w ustawieniach syntezatora Androida.",
                 Toast.LENGTH_LONG
             ).show()
+            if (onCompleted != null) stopAutoConversation()
             return
         }
         engine.voice = offlineVoice
         engine.language = offlineVoice.locale
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atlas-offline-result")
+        if (onCompleted != null) {
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+                override fun onDone(utteranceId: String?) {
+                    runOnUiThread { if (autoConversationMode) onCompleted() }
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    runOnUiThread { if (autoConversationMode) stopAutoConversation() }
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) = onError(utteranceId)
+            })
+        }
+        val speakResult = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atlas-offline-result")
+        if (speakResult == TextToSpeech.ERROR && onCompleted != null) stopAutoConversation()
     }
 
     private fun capturePhotoForOcr() {
@@ -605,7 +694,15 @@ class OfflineTranslatorActivity : Activity() {
                             status.text = "Gotowe • tłumaczenie wykonane na urządzeniu."
                         }
                         finishTranslationUi()
-                        if (swapAfterTranslation) speakResultOffline()
+                        if (swapAfterTranslation) {
+                            if (autoConversationMode) {
+                                speakResultOffline {
+                                    if (autoConversationMode) startAutoConversationListening()
+                                }
+                            } else {
+                                speakResultOffline()
+                            }
+                        }
                     }
                     .addOnFailureListener { error ->
                         showFailure("Nie udało się przetłumaczyć tekstu", error)
