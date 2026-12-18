@@ -172,16 +172,33 @@ internal class OfflineSpeechEngine(
                 staging.mkdirs()
                 ZipInputStream(BufferedInputStream(archive.inputStream())).use { zip ->
                     var entry = zip.nextEntry
+                    var entryCount = 0
+                    var expandedBytes = 0L
+                    val buffer = ByteArray(64 * 1024)
                     while (entry != null) {
+                        entryCount++
+                        check(entryCount <= 100_000) { "Archiwum zawiera zbyt wiele elementów" }
                         val relative = entry.name.trimStart('/')
                         if (relative.isNotBlank()) {
                             val output = File(staging, relative)
                             check(output.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
                                 "Nieprawidłowa ścieżka w archiwum"
                             }
-                            if (entry.isDirectory) output.mkdirs() else {
+                            if (entry.isDirectory) {
+                                output.mkdirs()
+                            } else {
                                 output.parentFile?.mkdirs()
-                                FileOutputStream(output).use { zip.copyTo(it) }
+                                FileOutputStream(output).use { stream ->
+                                    while (true) {
+                                        val count = zip.read(buffer)
+                                        if (count < 0) break
+                                        expandedBytes += count
+                                        check(expandedBytes <= 1_500_000_000L) {
+                                            "Rozpakowany model przekracza dozwolony rozmiar"
+                                        }
+                                        stream.write(buffer, 0, count)
+                                    }
+                                }
                             }
                         }
                         zip.closeEntry()
