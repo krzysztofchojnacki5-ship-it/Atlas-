@@ -31,6 +31,7 @@ internal class OfflineSpeechEngine(
     private val downloading = AtomicBoolean(false)
     private val listening = AtomicBoolean(false)
     private var model: Model? = null
+    private var modelLanguage: String? = null
     private var service: SpeechService? = null
 
     private fun key(language: String) = when (language) {
@@ -130,12 +131,17 @@ internal class OfflineSpeechEngine(
         onStatus("Uruchamiam lokalne rozpoznawanie mowy…")
         executor.execute {
             try {
-                val loaded = Model(directory(language).absolutePath)
-                if (!listening.get()) {
-                    loaded.close()
-                    return@execute
+                val modelKey = key(language)
+                val loaded = if (model != null && modelLanguage == modelKey) {
+                    model!!
+                } else {
+                    try { model?.close() } catch (_: Exception) { }
+                    Model(directory(language).absolutePath).also {
+                        model = it
+                        modelLanguage = modelKey
+                    }
                 }
-                model = loaded
+                if (!listening.get()) return@execute
                 val recognizer = Recognizer(loaded, 16000.0f)
                 val speech = SpeechService(recognizer, 16000.0f)
                 service = speech
@@ -195,6 +201,7 @@ internal class OfflineSpeechEngine(
         stop()
         try { model?.close() } catch (_: Exception) { }
         model = null
+        modelLanguage = null
         executor.shutdownNow()
     }
 }
