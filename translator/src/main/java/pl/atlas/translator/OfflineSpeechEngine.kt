@@ -99,6 +99,7 @@ internal class OfflineSpeechEngine(
         onStatus("Pobieram model mowy. To jednorazowe pobranie wymaga internetu.")
         executor.execute {
             var connection: HttpURLConnection? = null
+            var responseCode = -1
             val archive = partialArchive(language)
             val staging = File(appContext.filesDir, "speech-models/${key(language)}-staging")
             var extractionStarted = false
@@ -117,20 +118,20 @@ internal class OfflineSpeechEngine(
                     if (existingBytes > 0L) setRequestProperty("Range", "bytes=${existingBytes}-")
                     connect()
                 }
-                val response = connection.responseCode
-                check(response == HttpURLConnection.HTTP_OK ||
-                    response == HttpURLConnection.HTTP_PARTIAL) { "HTTP $response" }
+                responseCode = connection.responseCode
+                check(responseCode == HttpURLConnection.HTTP_OK ||
+                    responseCode == HttpURLConnection.HTTP_PARTIAL) { "HTTP $responseCode" }
 
                 // Append only after a valid 206 response. Some mirrors ignore Range
                 // and return 200; in that case restart cleanly instead of corrupting ZIP.
-                check(existingBytes == 0L || response != HttpURLConnection.HTTP_PARTIAL ||
+                check(existingBytes == 0L || responseCode != HttpURLConnection.HTTP_PARTIAL ||
                     connection.getHeaderField("Content-Range") != null) {
                     "Serwer nie podał zakresu wznawiania pobierania"
                 }
-                check(existingBytes > 0L || response == HttpURLConnection.HTTP_OK) {
+                check(existingBytes > 0L || responseCode == HttpURLConnection.HTTP_OK) {
                     "Serwer zwrócił nieoczekiwany częściowy plik"
                 }
-                val append = existingBytes > 0L && response == HttpURLConnection.HTTP_PARTIAL
+                val append = existingBytes > 0L && responseCode == HttpURLConnection.HTTP_PARTIAL
                 var rangeTotal = -1L
                 if (append) {
                     val contentRange = connection.getHeaderField("Content-Range").orEmpty()
@@ -288,7 +289,7 @@ internal class OfflineSpeechEngine(
                 // is already complete or its representation changed (HTTP 416).
                 // Keeping that file would make every subsequent retry fail at the
                 // same offset, so discard it and let the next attempt start cleanly.
-                val rejectedResume = failure == "HTTP 416"
+                val rejectedResume = responseCode == HttpURLConnection.HTTP_REQUESTED_RANGE_NOT_SATISFIABLE
                 if (extractionStarted || rejectedResume) archive.delete()
                 val recoveryHint = when {
                     rejectedResume -> "Nieaktualny fragment usunięto. Wybierz model ponownie, aby pobrać go od początku."
