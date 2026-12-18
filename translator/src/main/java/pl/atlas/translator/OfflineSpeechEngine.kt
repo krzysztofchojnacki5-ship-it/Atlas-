@@ -71,6 +71,8 @@ internal class OfflineSpeechEngine(
 
     fun download(language: String, onReady: (() -> Unit)? = null) {
         if (isInstalled(language)) {
+            // A completed installation makes any leftover partial archive obsolete.
+            partialArchive(language).delete()
             onStatus("Pakiet rozpoznawania mowy jest już zainstalowany.")
             onReady?.invoke()
             return
