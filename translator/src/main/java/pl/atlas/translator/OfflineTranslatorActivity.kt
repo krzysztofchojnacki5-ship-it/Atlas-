@@ -106,6 +106,7 @@ class OfflineTranslatorActivity : Activity() {
                         message == "Nasłuchiwanie zakończone.") {
                         if (autoConversationMode) {
                             stopAutoConversation()
+                            status.text = message
                         } else {
                             dictationActive = false
                             if (::dictationButton.isInitialized) dictationButton.text = "START DYKTOWANIA OFFLINE"
@@ -239,6 +240,10 @@ class OfflineTranslatorActivity : Activity() {
         })
         directionButton = Button(this).apply {
             setOnClickListener {
+                if (dictationActive || autoConversationMode) {
+                    Toast.makeText(this@OfflineTranslatorActivity, "Zatrzymaj dyktowanie przed zmianą kierunku.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 val oldSource = sourceLanguage
                 sourceLanguage = targetLanguage
                 targetLanguage = oldSource
@@ -268,6 +273,10 @@ class OfflineTranslatorActivity : Activity() {
         conversationButton = Button(this).apply {
             text = "TRYB ROZMOWY: WYŁĄCZONY"
             setOnClickListener {
+                if (dictationActive || autoConversationMode) {
+                    Toast.makeText(this@OfflineTranslatorActivity, "Zatrzymaj dyktowanie przed zmianą trybu rozmowy.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 conversationMode = !conversationMode
                 text = if (conversationMode) "TRYB ROZMOWY: WŁĄCZONY" else "TRYB ROZMOWY: WYŁĄCZONY"
                 persistSettings()
@@ -363,7 +372,11 @@ class OfflineTranslatorActivity : Activity() {
         dictationButton = Button(this).apply {
             text = "START DYKTOWANIA OFFLINE"
             setOnClickListener {
-                if (dictationActive) stopOfflineDictation() else startOfflineDictation()
+                when {
+                    autoConversationMode -> stopAutoConversation()
+                    dictationActive -> stopOfflineDictation()
+                    else -> startOfflineDictation()
+                }
             }
         }
         root.addView(dictationButton)
@@ -449,6 +462,10 @@ class OfflineTranslatorActivity : Activity() {
     }
 
     private fun startOfflineDictation() {
+        if (autoConversationMode) {
+            Toast.makeText(this, "Zatrzymaj najpierw auto rozmowę.", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), speechPermissionRequestCode)
             return
@@ -490,6 +507,10 @@ class OfflineTranslatorActivity : Activity() {
     }
 
     private fun stopOfflineDictation() {
+        if (autoConversationMode) {
+            stopAutoConversation()
+            return
+        }
         offlineSpeechEngine?.stop()
         dictationActive = false
         dictationButton.text = "START DYKTOWANIA OFFLINE"
@@ -708,6 +729,7 @@ class OfflineTranslatorActivity : Activity() {
 
     private fun translate() {
         if (translationInProgress) return
+        if (dictationActive && !autoConversationMode) stopOfflineDictation()
         val textToTranslate = input.text.toString().trim()
         if (textToTranslate.isBlank()) {
             Toast.makeText(this, "Wpisz tekst do tłumaczenia.", Toast.LENGTH_SHORT).show()
@@ -906,6 +928,10 @@ class OfflineTranslatorActivity : Activity() {
     }
 
     private fun selectLanguages() {
+        if (dictationActive || autoConversationMode) {
+            Toast.makeText(this, "Zatrzymaj dyktowanie przed zmianą języków.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val labels = supportedLanguages.map { languageName(it) }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Wybierz język, w którym wpisujesz lub mówisz")
