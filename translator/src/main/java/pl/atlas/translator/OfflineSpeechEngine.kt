@@ -176,13 +176,22 @@ internal class OfflineSpeechEngine(
                 })
                 if (listening.get()) onStatus("DYKTOWANIE OFFLINE AKTYWNE. Mów teraz. Naciśnij STOP po zakończeniu.")
             } catch (error: Exception) {
+                listening.set(false)
+                val failedService = service
+                service = null
+                try { failedService?.stop() } catch (_: Exception) { }
+                try { failedService?.shutdown() } catch (_: Exception) { }
                 onStatus("Nie można uruchomić modelu mowy: ${error.localizedMessage ?: "błąd"}")
             }
         }
     }
 
     private fun parse(json: String?): String = try {
-        JSONObject(json ?: "{}").optString("text")
+        val payload = JSONObject(json ?: "{}")
+        // Vosk partial hypotheses use the "partial" key; completed
+        // utterances use "text". Reading only "text" made live dictation
+        // appear completely silent while the user was speaking.
+        payload.optString("text").ifBlank { payload.optString("partial") }
     } catch (_: Exception) { "" }
 
     private fun deliver(json: String?, final: Boolean = false) {
