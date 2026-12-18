@@ -283,8 +283,19 @@ internal class OfflineSpeechEngine(
                         backup.renameTo(destination)
                     }
                 }
-                if (extractionStarted) archive.delete()
-                onStatus("Pobieranie modelu mowy nie powiodło się: ${error.localizedMessage ?: "błąd"}. ${if (!extractionStarted && archive.length() > 0L) "Możesz wznowić pobieranie." else ""}")
+                val failure = error.localizedMessage ?: "błąd"
+                // A server can reject a Range request when the saved partial file
+                // is already complete or its representation changed (HTTP 416).
+                // Keeping that file would make every subsequent retry fail at the
+                // same offset, so discard it and let the next attempt start cleanly.
+                val rejectedResume = failure == "HTTP 416"
+                if (extractionStarted || rejectedResume) archive.delete()
+                val recoveryHint = when {
+                    rejectedResume -> "Nieaktualny fragment usunięto. Wybierz model ponownie, aby pobrać go od początku."
+                    !extractionStarted && archive.length() > 0L -> "Możesz wznowić pobieranie."
+                    else -> ""
+                }
+                onStatus("Pobieranie modelu mowy nie powiodło się: $failure. $recoveryHint")
             } finally {
                 connection?.disconnect()
                 downloading.set(false)
