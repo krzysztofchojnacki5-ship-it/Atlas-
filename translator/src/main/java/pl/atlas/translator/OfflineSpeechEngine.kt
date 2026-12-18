@@ -210,10 +210,33 @@ internal class OfflineSpeechEngine(
                         ?: error("Archiwum nie zawiera kompletnego modelu")
                 check(File(root, "conf").isDirectory) { "Model nie zawiera konfiguracji" }
                 val destination = directory(language)
-                destination.deleteRecursively()
-                destination.parentFile?.mkdirs()
-                if (!root.renameTo(destination)) root.copyRecursively(destination, overwrite = true)
-                check(isInstalled(language)) { "Weryfikacja zainstalowanego modelu nie powiodła się" }
+                val parent = destination.parentFile ?: error("Brak katalogu docelowego modelu")
+                parent.mkdirs()
+                val candidate = File(parent, "${destination.name}.installing")
+                val backup = File(parent, "${destination.name}.previous")
+                candidate.deleteRecursively()
+                backup.deleteRecursively()
+
+                // Prepare and validate the replacement before touching the active model.
+                root.copyRecursively(candidate, overwrite = true)
+                check(File(candidate, "am/final.mdl").isFile && File(candidate, "conf").isDirectory) {
+                    "Przygotowany model jest niekompletny"
+                }
+                val hadPreviousModel = destination.exists()
+                if (hadPreviousModel) check(destination.renameTo(backup)) {
+                    "Nie można zabezpieczyć poprzedniego modelu"
+                }
+                if (!candidate.renameTo(destination)) {
+                    if (hadPreviousModel) backup.renameTo(destination)
+                    error("Nie można aktywować pobranego modelu")
+                }
+                if (!isInstalled(language)) {
+                    destination.deleteRecursively()
+                    if (hadPreviousModel) backup.renameTo(destination)
+                    error("Weryfikacja zainstalowanego modelu nie powiodła się")
+                }
+                backup.deleteRecursively()
+                staging.deleteRecursively()
                 archive.delete()
                 onStatus("Model mowy zainstalowany. Dyktowanie działa teraz bez internetu.")
                 onReady?.invoke()
