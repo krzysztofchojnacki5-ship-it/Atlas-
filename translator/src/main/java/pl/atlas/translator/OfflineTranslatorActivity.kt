@@ -512,6 +512,8 @@ class OfflineTranslatorActivity : Activity() {
     private fun startAutoConversationListening() {
         if (isFinishing || isDestroyed) return
         val engine = offlineSpeechEngine ?: return
+        autoConversationMode = true
+        autoConversationButton.text = "AUTO ROZMOWA: STOP"
         if (!engine.isInstalled(sourceLanguage)) {
             AlertDialog.Builder(this)
                 .setTitle("Brak pakietu mowy")
@@ -531,11 +533,10 @@ class OfflineTranslatorActivity : Activity() {
                         }
                     }
                 }
-                .setNegativeButton("ANULUJ", null)
+                .setNegativeButton("ANULUJ") { _, _ -> stopAutoConversation() }
                 .show()
             return
         }
-        autoConversationMode = true
         dictationActive = true
         dictationBaseText = ""
         input.text.clear()
