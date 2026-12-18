@@ -448,27 +448,56 @@ class OfflineTranslatorActivity : Activity() {
             }
             "${languageName(language)} — $state"
         }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Modele Vosk — dyktowanie offline")
-            .setMessage("Wybierz język, w którym będziesz mówić. Model pobiera się jednorazowo przez internet, a później rozpoznawanie działa lokalnie.")
-            .setItems(labels) { _, index ->
-                val selectedLanguage = languages[index]
-                if (engine.isInstalled(selectedLanguage)) {
-                    status.text = "Model Vosk dla ${languageName(selectedLanguage)} jest już zainstalowany."
-                } else {
-                    status.text = "Pobieram model Vosk dla ${languageName(selectedLanguage)}…"
-                    engine.download(selectedLanguage) {
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed && engine.isInstalled(selectedLanguage)) {
-                                status.text = "Model Vosk dla ${languageName(selectedLanguage)} gotowy. Możesz uruchomić dyktowanie."
-                                Toast.makeText(this, "Model Vosk zainstalowany.", Toast.LENGTH_LONG).show()
+        // AlertDialog cannot reliably show both setMessage() and setItems():
+        // Android displays the message but can suppress the selectable language rows.
+        // Use one custom view so the instructions and all model actions are visible.
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (20 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding / 2, padding, 0)
+        }
+        content.addView(TextView(this).apply {
+            text = "Wybierz język, w którym będziesz mówić. Model pobiera się jednorazowo przez internet, a później rozpoznawanie działa lokalnie."
+            textSize = 16f
+            setPadding(0, 0, 0, (12 * resources.displayMetrics.density).toInt())
+        })
+        lateinit var dialog: AlertDialog
+        languages.forEachIndexed { index, language ->
+            val button = Button(this).apply {
+                text = labels[index]
+                isAllCaps = false
+                setOnClickListener {
+                    dialog.dismiss()
+                    if (engine.isInstalled(language)) {
+                        status.text = "Model Vosk dla ${languageName(language)} jest już zainstalowany."
+                    } else {
+                        status.text = "Pobieram model Vosk dla ${languageName(language)}…"
+                        engine.download(language) {
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed && engine.isInstalled(language)) {
+                                    status.text = "Model Vosk dla ${languageName(language)} gotowy. Możesz uruchomić dyktowanie."
+                                    Toast.makeText(this@OfflineTranslatorActivity, "Model Vosk zainstalowany.", Toast.LENGTH_LONG).show()
+                                }
                             }
                         }
                     }
                 }
             }
+            val margin = (4 * resources.displayMetrics.density).toInt()
+            content.addView(button, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = margin
+                bottomMargin = margin
+            })
+        }
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Modele Vosk — dyktowanie offline")
+            .setView(content)
             .setNegativeButton("ZAMKNIJ", null)
-            .show()
+            .create()
+        dialog.show()
     }
 
     private fun startOfflineDictation() {
