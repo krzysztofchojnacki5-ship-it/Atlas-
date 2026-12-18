@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.provider.MediaStore
@@ -303,6 +304,37 @@ class OfflineTranslatorActivity : Activity() {
             setTextIsSelectable(true)
         }
         root.addView(result, LinearLayout.LayoutParams(-1, dp(130)))
+
+        root.addView(Button(this).apply {
+            text = "KOPIUJ TŁUMACZENIE"
+            setOnClickListener {
+                val translatedText = result.text.toString().trim()
+                if (translatedText.isBlank() || translatedText == "Tutaj pojawi się tłumaczenie.") {
+                    Toast.makeText(this@OfflineTranslatorActivity, "Najpierw wykonaj tłumaczenie.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("ATLAS Translator", translatedText))
+                    Toast.makeText(this@OfflineTranslatorActivity, "Tłumaczenie skopiowane.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "UDOSTĘPNIJ TŁUMACZENIE"
+            setOnClickListener {
+                val translatedText = result.text.toString().trim()
+                if (translatedText.isBlank() || translatedText == "Tutaj pojawi się tłumaczenie.") {
+                    Toast.makeText(this@OfflineTranslatorActivity, "Najpierw wykonaj tłumaczenie.", Toast.LENGTH_SHORT).show()
+                } else {
+                    startActivity(Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, translatedText)
+                        },
+                        "Udostępnij tłumaczenie"
+                    ))
+                }
+            }
+        })
 
         root.addView(Button(this).apply {
             text = "PAKIETY DYKTOWANIA OFFLINE"
