@@ -429,6 +429,10 @@ class OfflineTranslatorActivity : Activity() {
     }
 
     private fun showSpeechLanguagePacks() {
+        if (dictationActive || autoConversationMode) {
+            Toast.makeText(this, "Zatrzymaj mikrofon przed zarządzaniem modelami mowy.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val engine = offlineSpeechEngine
         if (engine == null) {
             status.text = "Silnik Vosk jest jeszcze uruchamiany. Spróbuj ponownie za chwilę."
