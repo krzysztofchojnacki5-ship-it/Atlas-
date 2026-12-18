@@ -286,6 +286,12 @@ class OfflineTranslatorActivity : Activity() {
             }
         }
         root.addView(autoConversationButton)
+        // Keep Vosk model management next to the voice controls, not buried
+        // below OCR/history actions in the long scrolling screen.
+        root.addView(Button(this).apply {
+            text = "POBIERZ / ZARZĄDZAJ MODELEM VOSK"
+            setOnClickListener { showSpeechLanguagePacks() }
+        })
 
         status = TextView(this).apply {
             textSize = 13f
@@ -361,10 +367,6 @@ class OfflineTranslatorActivity : Activity() {
             }
         })
 
-        root.addView(Button(this).apply {
-            text = "PAKIETY DYKTOWANIA OFFLINE"
-            setOnClickListener { showSpeechLanguagePacks() }
-        })
         dictationButton = Button(this).apply {
             text = "START DYKTOWANIA OFFLINE"
             setOnClickListener {
@@ -417,14 +419,34 @@ class OfflineTranslatorActivity : Activity() {
     }
 
     private fun showSpeechLanguagePacks() {
-        val engine = offlineSpeechEngine ?: return
+        val engine = offlineSpeechEngine
+        if (engine == null) {
+            status.text = "Silnik Vosk jest jeszcze uruchamiany. Spróbuj ponownie za chwilę."
+            return
+        }
         val languages = supportedLanguages
         val labels = languages.map { language ->
-            "${languageName(language)} — ${if (engine.isInstalled(language)) "gotowy offline" else "do pobrania"}"
+            "${languageName(language)} — ${if (engine.isInstalled(language)) "ZAINSTALOWANY" else "POBIERZ MODEL"}"
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Pakiety rozpoznawania mowy")
-            .setItems(labels) { _, index -> engine.download(languages[index]) }
+            .setTitle("Modele Vosk — dyktowanie offline")
+            .setMessage("Wybierz język, w którym będziesz mówić. Model pobiera się jednorazowo przez internet, a później rozpoznawanie działa lokalnie.")
+            .setItems(labels) { _, index ->
+                val selectedLanguage = languages[index]
+                if (engine.isInstalled(selectedLanguage)) {
+                    status.text = "Model Vosk dla ${languageName(selectedLanguage)} jest już zainstalowany."
+                } else {
+                    status.text = "Pobieram model Vosk dla ${languageName(selectedLanguage)}…"
+                    engine.download(selectedLanguage) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed && engine.isInstalled(selectedLanguage)) {
+                                status.text = "Model Vosk dla ${languageName(selectedLanguage)} gotowy. Możesz uruchomić dyktowanie."
+                                Toast.makeText(this, "Model Vosk zainstalowany.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }
             .setNegativeButton("ZAMKNIJ", null)
             .show()
     }
@@ -445,10 +467,13 @@ class OfflineTranslatorActivity : Activity() {
                     engine.download(languageToLoad) {
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed &&
+                                !autoConversationMode &&
                                 sourceLanguage == languageToLoad &&
                                 engine.isInstalled(languageToLoad)
                             ) {
-                                startAutoConversationListening()
+                                // This path belongs to manual dictation. Do not
+                                // silently switch the user into auto-conversation.
+                                startOfflineDictation()
                             }
                         }
                     }
