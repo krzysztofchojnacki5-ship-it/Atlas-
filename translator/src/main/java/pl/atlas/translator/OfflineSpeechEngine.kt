@@ -55,9 +55,10 @@ internal class OfflineSpeechEngine(
         return File(root, "am/final.mdl").isFile && File(root, "conf").isDirectory
     }
 
-    fun download(language: String) {
+    fun download(language: String, onReady: (() -> Unit)? = null) {
         if (isInstalled(language)) {
             onStatus("Pakiet rozpoznawania mowy jest już zainstalowany.")
+            onReady?.invoke()
             return
         }
         if (!downloading.compareAndSet(false, true)) {
@@ -110,6 +111,7 @@ internal class OfflineSpeechEngine(
                 if (!root.renameTo(destination)) root.copyRecursively(destination, overwrite = true)
                 check(isInstalled(language)) { "Weryfikacja zainstalowanego modelu nie powiodła się" }
                 onStatus("Model mowy zainstalowany. Dyktowanie działa teraz bez internetu.")
+                onReady?.invoke()
             } catch (error: Exception) {
                 staging.deleteRecursively()
                 onStatus("Pobieranie modelu mowy nie powiodło się: ${error.localizedMessage ?: "błąd"}")
