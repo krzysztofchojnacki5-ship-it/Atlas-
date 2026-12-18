@@ -286,13 +286,6 @@ class OfflineTranslatorActivity : Activity() {
             }
         }
         root.addView(autoConversationButton)
-        // Keep Vosk model management next to the voice controls, not buried
-        // below OCR/history actions in the long scrolling screen.
-        root.addView(Button(this).apply {
-            text = "POBIERZ / ZARZĄDZAJ MODELEM VOSK"
-            setOnClickListener { showSpeechLanguagePacks() }
-        })
-
         status = TextView(this).apply {
             textSize = 13f
             setTextColor(cyan)
@@ -374,6 +367,10 @@ class OfflineTranslatorActivity : Activity() {
             }
         }
         root.addView(dictationButton)
+        root.addView(Button(this).apply {
+            text = "POBIERZ / ZARZĄDZAJ MODELEM VOSK"
+            setOnClickListener { showSpeechLanguagePacks() }
+        })
         root.addView(Button(this).apply {
             text = "ODCZYTAJ WYNIK — GŁOS OFFLINE"
             setOnClickListener { speakResultOffline() }
