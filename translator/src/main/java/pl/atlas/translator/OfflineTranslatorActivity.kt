@@ -378,7 +378,10 @@ class OfflineTranslatorActivity : Activity() {
                 .show()
             return
         }
-        dictationBaseText = input.text.toString().trim()
+        // Each START begins a fresh dictation. Keep the previous translation in
+        // the result panel, but clear the source field so phrases cannot mix.
+        input.text.clear()
+        dictationBaseText = ""
         dictationActive = true
         dictationButton.text = "STOP — ZAKOŃCZ DYKTOWANIE"
         status.text = "Uruchamiam mikrofon i lokalny model mowy…"
