@@ -1,7 +1,7 @@
 package pl.atlas.translator
 
 import android.Manifest
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
@@ -31,7 +31,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-class LiveCameraTranslationActivity : Activity() {
+class LiveCameraTranslationActivity : ComponentActivity() {
     companion object {
         const val EXTRA_SOURCE = "atlas.camera.source"
         const val EXTRA_TARGET = "atlas.camera.target"
