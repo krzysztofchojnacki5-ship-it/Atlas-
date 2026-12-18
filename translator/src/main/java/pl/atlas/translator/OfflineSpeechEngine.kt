@@ -73,22 +73,44 @@ internal class OfflineSpeechEngine(
             var connection: HttpURLConnection? = null
             val archive = File(appContext.cacheDir, "vosk-${key(language)}.zip.part")
             val staging = File(appContext.filesDir, "speech-models/${key(language)}-staging")
+            var extractionStarted = false
             try {
                 staging.deleteRecursively()
+                val existingBytes = if (archive.isFile) archive.length() else 0L
                 connection = (URL(modelUrl(language)).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 20000
                     readTimeout = 90000
                     instanceFollowRedirects = true
+                    if (existingBytes > 0L) setRequestProperty("Range", "bytes=${existingBytes}-")
                     connect()
                 }
-                check(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
-                val expectedBytes = connection.contentLengthLong
-                var downloadedBytes = 0L
+                val response = connection.responseCode
+                check(response == HttpURLConnection.HTTP_OK ||
+                    response == HttpURLConnection.HTTP_PARTIAL) { "HTTP $response" }
+
+                // Append only after a valid 206 response. Some mirrors ignore Range
+                // and return 200; in that case restart cleanly instead of corrupting ZIP.
+                val append = existingBytes > 0L && response == HttpURLConnection.HTTP_PARTIAL
+                if (append) {
+                    val contentRange = connection.getHeaderField("Content-Range")
+                    val rangeStart = Regex("^bytes (\\d+)-").find(contentRange.orEmpty())
+                        ?.groupValues?.get(1)?.toLongOrNull()
+                    check(rangeStart == existingBytes) { "Serwer zwrócił niezgodny zakres pobierania" }
+                }
+                val offset = if (append) existingBytes else 0L
+                val responseLength = connection.contentLengthLong
+                val expectedBytes = if (responseLength > 0L) offset + responseLength else -1L
+                var downloadedBytes = offset
                 var lastProgressBucket = -1
-                var lastUnknownLengthReport = 0L
-                onStatus("Połączono. Pobieram model Vosk…")
+                var lastUnknownLengthReport = downloadedBytes
+                onStatus(if (append) {
+                    "Wznawiam pobieranie modelu Vosk od ${offset / (1024L * 1024L)} MB…"
+                } else {
+                    if (existingBytes > 0L) "Serwer nie obsługuje wznawiania. Pobieram model od początku…"
+                    else "Połączono. Pobieram model Vosk…"
+                })
                 connection.inputStream.use { input ->
-                    FileOutputStream(archive).use { output ->
+                    FileOutputStream(archive, append).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             val count = input.read(buffer)
@@ -104,20 +126,21 @@ internal class OfflineSpeechEngine(
                                 }
                             } else if (downloadedBytes - lastUnknownLengthReport >= 5L * 1024L * 1024L) {
                                 lastUnknownLengthReport = downloadedBytes
-                                val megabytes = downloadedBytes / (1024L * 1024L)
-                                onStatus("Pobrano $megabytes MB modelu Vosk…")
+                                onStatus("Pobrano ${downloadedBytes / (1024L * 1024L)} MB modelu Vosk…")
                             }
                         }
                     }
                 }
-                check(downloadedBytes > 0L) { "Serwer zwrócił pusty plik modelu" }
+                check(archive.isFile && archive.length() > 0L) { "Serwer zwrócił pusty plik modelu" }
+                if (expectedBytes > 0L) check(archive.length() == expectedBytes) {
+                    "Pobieranie niekompletne: ${archive.length()} z $expectedBytes bajtów"
+                }
                 onStatus("Pobieranie zakończone. Rozpakowuję model Vosk…")
+                extractionStarted = true
                 staging.mkdirs()
                 ZipInputStream(BufferedInputStream(archive.inputStream())).use { zip ->
                     var entry = zip.nextEntry
                     while (entry != null) {
-                        // Preserve the full relative path. The archive may contain either
-                        // a top-level model directory or am/ and conf/ directly at root.
                         val relative = entry.name.trimStart('/')
                         if (relative.isNotBlank()) {
                             val output = File(staging, relative)
@@ -142,13 +165,14 @@ internal class OfflineSpeechEngine(
                 destination.parentFile?.mkdirs()
                 if (!root.renameTo(destination)) root.copyRecursively(destination, overwrite = true)
                 check(isInstalled(language)) { "Weryfikacja zainstalowanego modelu nie powiodła się" }
+                archive.delete()
                 onStatus("Model mowy zainstalowany. Dyktowanie działa teraz bez internetu.")
                 onReady?.invoke()
             } catch (error: Exception) {
                 staging.deleteRecursively()
-                onStatus("Pobieranie modelu mowy nie powiodło się: ${error.localizedMessage ?: "błąd"}")
+                if (extractionStarted) archive.delete()
+                onStatus("Pobieranie modelu mowy nie powiodło się: ${error.localizedMessage ?: "błąd"}. ${if (!extractionStarted && archive.length() > 0L) "Możesz wznowić pobieranie." else ""}")
             } finally {
-                archive.delete()
                 connection?.disconnect()
                 downloading.set(false)
             }
