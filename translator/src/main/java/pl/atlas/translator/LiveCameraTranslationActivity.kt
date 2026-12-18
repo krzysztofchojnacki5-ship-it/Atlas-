@@ -11,6 +11,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
@@ -46,6 +47,11 @@ class LiveCameraTranslationActivity : ComponentActivity() {
     private lateinit var recognizer: TextRecognizer
     private var translator: Translator? = null
     private var cameraProvider: ProcessCameraProvider? = null
+    private var activeCamera: Camera? = null
+    private lateinit var torchButton: Button
+    private lateinit var scanButton: Button
+    @Volatile private var scanningEnabled = true
+    private var torchEnabled = false
     private val analyzing = AtomicBoolean(false)
     private val translating = AtomicBoolean(false)
     @Volatile private var lastSubmittedText = ""
@@ -97,7 +103,22 @@ class LiveCameraTranslationActivity : ComponentActivity() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             setBackgroundColor(Color.BLACK)
         }
-        root.addView(previewView, LinearLayout.LayoutParams(-1, dp(290)))
+        root.addView(previewView, LinearLayout.LayoutParams(-1, dp(250)))
+        val cameraControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        torchButton = Button(this).apply {
+            text = "LATARKA"
+            isEnabled = false
+            setOnClickListener { toggleTorch() }
+        }
+        scanButton = Button(this).apply {
+            text = "WSTRZYMAJ ODCZYT"
+            setOnClickListener { toggleScanning() }
+        }
+        cameraControls.addView(torchButton, LinearLayout.LayoutParams(0, dp(52), 1f))
+        cameraControls.addView(scanButton, LinearLayout.LayoutParams(0, dp(52), 1f))
+        root.addView(cameraControls)
         root.addView(TextView(this).apply {
             text = "ROZPOZNANY TEKST"
             setTextColor(Color.rgb(22, 207, 255))
@@ -159,7 +180,9 @@ class LiveCameraTranslationActivity : ComponentActivity() {
                     .build()
                 analysis.setAnalyzer(cameraExecutor) { proxy -> analyzeFrame(proxy) }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                activeCamera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                torchButton.isEnabled = activeCamera?.cameraInfo?.hasFlashUnit() == true
+                torchButton.text = if (torchButton.isEnabled) "WŁĄCZ LATARKĘ" else "BRAK LATARKI"
                 statusView.text = "Kamera aktywna • tłumaczenie lokalne"
             } catch (error: Exception) {
                 statusView.text = "Nie można uruchomić kamery: " + (error.localizedMessage ?: "błąd")
@@ -169,6 +192,10 @@ class LiveCameraTranslationActivity : ComponentActivity() {
 
     @OptIn(ExperimentalGetImage::class)
     private fun analyzeFrame(proxy: androidx.camera.core.ImageProxy) {
+        if (!scanningEnabled) {
+            proxy.close()
+            return
+        }
         if (!analyzing.compareAndSet(false, true)) {
             proxy.close()
             return
@@ -205,6 +232,33 @@ class LiveCameraTranslationActivity : ComponentActivity() {
             }
     }
 
+    private fun toggleTorch() {
+        val camera = activeCamera ?: return
+        if (!camera.cameraInfo.hasFlashUnit()) {
+            statusView.text = "To urządzenie nie ma lampy błyskowej."
+            return
+        }
+        torchEnabled = !torchEnabled
+        camera.cameraControl.enableTorch(torchEnabled)
+            .addOnSuccessListener {
+                torchButton.text = if (torchEnabled) "WYŁĄCZ LATARKĘ" else "WŁĄCZ LATARKĘ"
+            }
+            .addOnFailureListener {
+                torchEnabled = !torchEnabled
+                statusView.text = "Nie udało się zmienić stanu latarki."
+            }
+    }
+
+    private fun toggleScanning() {
+        scanningEnabled = !scanningEnabled
+        scanButton.text = if (scanningEnabled) "WSTRZYMAJ ODCZYT" else "WZNÓW ODCZYT"
+        statusView.text = if (scanningEnabled) {
+            "Odczyt tekstu wznowiony."
+        } else {
+            "Odczyt wstrzymany. Podgląd kamery pozostaje aktywny."
+        }
+    }
+
     private fun translateDetectedText(text: String) {
         val activeTranslator = translator
         if (activeTranslator == null) {
@@ -239,6 +293,7 @@ class LiveCameraTranslationActivity : ComponentActivity() {
 
     override fun onDestroy() {
         cameraProvider?.unbindAll()
+        activeCamera = null
         cameraExecutor.shutdown()
         recognizer.close()
         translator?.close()
