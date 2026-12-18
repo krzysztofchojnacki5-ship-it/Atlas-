@@ -33,6 +33,7 @@ internal class OfflineSpeechEngine(
     private val listening = AtomicBoolean(false)
     private val sessionGeneration = AtomicInteger(0)
     private val serviceLock = Any()
+    private val maxModelArchiveBytes = 1_000_000_000L
     private val finalResultLock = Any()
     private var lastDeliveredFinalText = ""
     private var model: Model? = null
@@ -88,6 +89,10 @@ internal class OfflineSpeechEngine(
                 archive.parentFile?.mkdirs()
                 staging.deleteRecursively()
                 val existingBytes = if (archive.isFile) archive.length() else 0L
+                check(existingBytes <= maxModelArchiveBytes) {
+                    archive.delete()
+                    "Częściowy plik modelu przekracza dozwolony rozmiar i został usunięty"
+                }
                 connection = (URL(modelUrl(language)).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 20000
                     readTimeout = 90000
@@ -152,6 +157,10 @@ internal class OfflineSpeechEngine(
                             if (count < 0) break
                             output.write(buffer, 0, count)
                             downloadedBytes += count
+                            if (downloadedBytes > maxModelArchiveBytes) {
+                                archive.delete()
+                                error("Archiwum modelu przekracza limit 1 GB")
+                            }
                             if (expectedBytes > 0L) {
                                 val percent = ((downloadedBytes * 100L) / expectedBytes).toInt().coerceIn(0, 100)
                                 val bucket = percent / 5
