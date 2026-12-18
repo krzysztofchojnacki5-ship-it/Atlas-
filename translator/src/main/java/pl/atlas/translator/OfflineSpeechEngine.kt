@@ -79,14 +79,43 @@ internal class OfflineSpeechEngine(
                     connect()
                 }
                 check(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
+                val expectedBytes = connection.contentLengthLong
+                var downloadedBytes = 0L
+                var lastProgressBucket = -1
+                var lastUnknownLengthReport = 0L
+                onStatus("Połączono. Pobieram model Vosk…")
                 connection.inputStream.use { input ->
-                    FileOutputStream(archive).use { output -> input.copyTo(output) }
+                    FileOutputStream(archive).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            downloadedBytes += count
+                            if (expectedBytes > 0L) {
+                                val percent = ((downloadedBytes * 100L) / expectedBytes).toInt().coerceIn(0, 100)
+                                val bucket = percent / 5
+                                if (bucket > lastProgressBucket) {
+                                    lastProgressBucket = bucket
+                                    onStatus("Pobieranie modelu Vosk: $percent%")
+                                }
+                            } else if (downloadedBytes - lastUnknownLengthReport >= 5L * 1024L * 1024L) {
+                                lastUnknownLengthReport = downloadedBytes
+                                val megabytes = downloadedBytes / (1024L * 1024L)
+                                onStatus("Pobrano $megabytes MB modelu Vosk…")
+                            }
+                        }
+                    }
                 }
+                check(downloadedBytes > 0L) { "Serwer zwrócił pusty plik modelu" }
+                onStatus("Pobieranie zakończone. Rozpakowuję model Vosk…")
                 staging.mkdirs()
                 ZipInputStream(BufferedInputStream(archive.inputStream())).use { zip ->
                     var entry = zip.nextEntry
                     while (entry != null) {
-                        val relative = entry.name.substringAfter('/', entry.name)
+                        // Preserve the full relative path. The archive may contain either
+                        // a top-level model directory or am/ and conf/ directly at root.
+                        val relative = entry.name.trimStart('/')
                         if (relative.isNotBlank()) {
                             val output = File(staging, relative)
                             check(output.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
