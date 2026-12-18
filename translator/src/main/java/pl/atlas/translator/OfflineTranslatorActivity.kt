@@ -104,8 +104,12 @@ class OfflineTranslatorActivity : Activity() {
                     if (message.startsWith("Błąd rozpoznawania") ||
                         message.startsWith("Nie można uruchomić") ||
                         message == "Nasłuchiwanie zakończone.") {
-                        dictationActive = false
-                        if (::dictationButton.isInitialized) dictationButton.text = "START DYKTOWANIA OFFLINE"
+                        if (autoConversationMode) {
+                            stopAutoConversation()
+                        } else {
+                            dictationActive = false
+                            if (::dictationButton.isInitialized) dictationButton.text = "START DYKTOWANIA OFFLINE"
+                        }
                     }
                 }
             }
@@ -493,7 +497,7 @@ class OfflineTranslatorActivity : Activity() {
     }
 
     private fun startAutoConversationListening() {
-        if (!autoConversationMode && autoConversationButton.text.toString().contains("STOP")) return
+        if (isFinishing || isDestroyed) return
         val engine = offlineSpeechEngine ?: return
         if (!engine.isInstalled(sourceLanguage)) {
             AlertDialog.Builder(this)
@@ -665,6 +669,7 @@ class OfflineTranslatorActivity : Activity() {
         val requestSourceLanguage = sourceLanguage
         val requestTargetLanguage = targetLanguage
         val swapAfterTranslation = conversationMode
+        val autoHandoffForRequest = autoConversationMode
         translationInProgress = true
         setTranslationControlsEnabled(false)
         translateButton.text = "PRZYGOTOWUJĘ MODEL…"
@@ -695,9 +700,11 @@ class OfflineTranslatorActivity : Activity() {
                         }
                         finishTranslationUi()
                         if (swapAfterTranslation) {
-                            if (autoConversationMode) {
-                                speakResultOffline {
-                                    if (autoConversationMode) startAutoConversationListening()
+                            if (autoHandoffForRequest) {
+                                if (autoConversationMode) {
+                                    speakResultOffline {
+                                        if (autoConversationMode) startAutoConversationListening()
+                                    }
                                 }
                             } else {
                                 speakResultOffline()
@@ -829,6 +836,7 @@ class OfflineTranslatorActivity : Activity() {
         status.text = message
         result.text = "Błąd: ${error.localizedMessage ?: "nieznany błąd"}"
         finishTranslationUi()
+        if (autoConversationMode) stopAutoConversation()
     }
 
     private fun setTranslationControlsEnabled(enabled: Boolean) {
