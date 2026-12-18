@@ -254,7 +254,7 @@ class OfflineTranslatorActivity : Activity() {
                 text = if (conversationMode) "TRYB ROZMOWY: WŁĄCZONY" else "TRYB ROZMOWY: WYŁĄCZONY"
                 persistSettings()
                 status.text = if (conversationMode) {
-                    "Tryb rozmowy aktywny. Po każdym tłumaczeniu kierunek zmieni się dla drugiej osoby."
+                    "Tryb rozmowy aktywny. Teraz mówi osoba: ${languageName(sourceLanguage)}. Po tłumaczeniu odczytam wynik i oddam głos drugiej osobie."
                 } else {
                     "Tryb rozmowy wyłączony. Kierunek zmieniasz ręcznie."
                 }
@@ -600,11 +600,12 @@ class OfflineTranslatorActivity : Activity() {
                             directionButton.text = directionLabel()
                             createTranslator()
                             input.text.clear()
-                            status.text = "Tłumaczenie gotowe. Teraz druga osoba może mówić lub wpisać tekst po ${languageName(sourceLanguage)}."
+                            status.text = "Gotowe. Odczytuję wynik. Teraz mówi druga osoba: ${languageName(sourceLanguage)}."
                         } else {
                             status.text = "Gotowe • tłumaczenie wykonane na urządzeniu."
                         }
                         finishTranslationUi()
+                        if (swapAfterTranslation) speakResultOffline()
                     }
                     .addOnFailureListener { error ->
                         showFailure("Nie udało się przetłumaczyć tekstu", error)
