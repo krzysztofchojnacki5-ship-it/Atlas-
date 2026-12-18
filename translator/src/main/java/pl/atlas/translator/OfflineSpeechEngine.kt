@@ -58,8 +58,11 @@ internal class OfflineSpeechEngine(
         return File(root, "am/final.mdl").isFile && File(root, "conf").isDirectory
     }
 
+    private fun partialArchive(language: String): File =
+        File(appContext.filesDir, "speech-model-downloads/vosk-${key(language)}.zip.part")
+
     fun partialDownloadBytes(language: String): Long {
-        val partial = File(appContext.cacheDir, "vosk-${key(language)}.zip.part")
+        val partial = partialArchive(language)
         return if (partial.isFile) partial.length() else 0L
     }
 
@@ -76,7 +79,7 @@ internal class OfflineSpeechEngine(
         onStatus("Pobieram model mowy. To jednorazowe pobranie wymaga internetu.")
         executor.execute {
             var connection: HttpURLConnection? = null
-            val archive = File(appContext.cacheDir, "vosk-${key(language)}.zip.part")
+            val archive = partialArchive(language)
             val staging = File(appContext.filesDir, "speech-models/${key(language)}-staging")
             var extractionStarted = false
             try {
