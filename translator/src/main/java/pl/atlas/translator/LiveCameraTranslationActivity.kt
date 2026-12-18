@@ -239,14 +239,16 @@ class LiveCameraTranslationActivity : ComponentActivity() {
             return
         }
         torchEnabled = !torchEnabled
-        camera.cameraControl.enableTorch(torchEnabled)
-            .addOnSuccessListener {
+        val torchFuture = camera.cameraControl.enableTorch(torchEnabled)
+        torchFuture.addListener({
+            try {
+                torchFuture.get()
                 torchButton.text = if (torchEnabled) "WYŁĄCZ LATARKĘ" else "WŁĄCZ LATARKĘ"
-            }
-            .addOnFailureListener {
+            } catch (_: Exception) {
                 torchEnabled = !torchEnabled
                 statusView.text = "Nie udało się zmienić stanu latarki."
             }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     private fun toggleScanning() {
