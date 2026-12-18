@@ -516,7 +516,21 @@ class OfflineTranslatorActivity : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("Brak pakietu mowy")
                 .setMessage("Pobierz lokalny model dla języka ${languageName(sourceLanguage)}. Auto rozmowa wymaga także głosu TTS offline.")
-                .setPositiveButton("POBIERZ MODEL") { _, _ -> engine.download(sourceLanguage) }
+                .setPositiveButton("POBIERZ MODEL") { _, _ ->
+                    val languageToLoad = sourceLanguage
+                    status.text = "Pobieram lokalny model mowy dla ${languageName(languageToLoad)}…"
+                    engine.download(languageToLoad) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed &&
+                                autoConversationMode &&
+                                sourceLanguage == languageToLoad &&
+                                engine.isInstalled(languageToLoad)
+                            ) {
+                                startAutoConversationListening()
+                            }
+                        }
+                    }
+                }
                 .setNegativeButton("ANULUJ", null)
                 .show()
             return
