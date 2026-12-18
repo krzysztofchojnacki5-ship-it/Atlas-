@@ -289,7 +289,7 @@ internal class OfflineSpeechEngine(
                 // is already complete or its representation changed (HTTP 416).
                 // Keeping that file would make every subsequent retry fail at the
                 // same offset, so discard it and let the next attempt start cleanly.
-                val rejectedResume = responseCode == HttpURLConnection.HTTP_REQUESTED_RANGE_NOT_SATISFIABLE
+                val rejectedResume = responseCode == 416
                 if (extractionStarted || rejectedResume) archive.delete()
                 val recoveryHint = when {
                     rejectedResume -> "Nieaktualny fragment usunięto. Wybierz model ponownie, aby pobrać go od początku."
