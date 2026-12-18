@@ -58,6 +58,11 @@ internal class OfflineSpeechEngine(
         return File(root, "am/final.mdl").isFile && File(root, "conf").isDirectory
     }
 
+    fun partialDownloadBytes(language: String): Long {
+        val partial = File(appContext.cacheDir, "vosk-${key(language)}.zip.part")
+        return if (partial.isFile) partial.length() else 0L
+    }
+
     fun download(language: String, onReady: (() -> Unit)? = null) {
         if (isInstalled(language)) {
             onStatus("Pakiet rozpoznawania mowy jest już zainstalowany.")
