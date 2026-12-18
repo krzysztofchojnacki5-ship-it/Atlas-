@@ -33,6 +33,8 @@ internal class OfflineSpeechEngine(
     private val listening = AtomicBoolean(false)
     private val sessionGeneration = AtomicInteger(0)
     private val serviceLock = Any()
+    private val finalResultLock = Any()
+    private var lastDeliveredFinalText = ""
     private var model: Model? = null
     private var modelLanguage: String? = null
     private var service: SpeechService? = null
@@ -262,6 +264,7 @@ internal class OfflineSpeechEngine(
         // prevents a fast START-STOP-START sequence from opening two microphones.
         stop()
         val session = sessionGeneration.incrementAndGet()
+        synchronized(finalResultLock) { lastDeliveredFinalText = "" }
         listening.set(true)
         onStatus("Uruchamiam lokalne rozpoznawanie mowy…")
         executor.execute {
@@ -293,6 +296,7 @@ internal class OfflineSpeechEngine(
                             if (!isCurrentSession(session)) return
                             val text = parse(hypothesis)
                             if (text.isNotBlank()) {
+                                synchronized(finalResultLock) { lastDeliveredFinalText = "" }
                                 onPartialText(text)
                                 onStatus("Słucham… rozpoznano: $text")
                             }
@@ -350,10 +354,20 @@ internal class OfflineSpeechEngine(
 
     private fun deliver(json: String?, final: Boolean = false) {
         val text = parse(json)
-        if (text.isNotBlank()) {
-            onText(text)
-            if (final) onFinalText(text)
+        if (text.isBlank()) return
+        // Vosk may report the same completed utterance through onResult and
+        // onFinalResult. Commit it once; a new partial hypothesis opens the
+        // next utterance and clears this guard.
+        val isNewResult = synchronized(finalResultLock) {
+            if (text == lastDeliveredFinalText) false
+            else {
+                lastDeliveredFinalText = text
+                true
+            }
         }
+        if (!isNewResult) return
+        onText(text)
+        if (final) onFinalText(text)
     }
 
     fun stop() {
