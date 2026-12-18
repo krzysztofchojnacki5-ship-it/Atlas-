@@ -83,6 +83,7 @@ internal class OfflineSpeechEngine(
             val staging = File(appContext.filesDir, "speech-models/${key(language)}-staging")
             var extractionStarted = false
             try {
+                archive.parentFile?.mkdirs()
                 staging.deleteRecursively()
                 val existingBytes = if (archive.isFile) archive.length() else 0L
                 connection = (URL(modelUrl(language)).openConnection() as HttpURLConnection).apply {
