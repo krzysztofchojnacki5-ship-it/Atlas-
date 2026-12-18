@@ -98,16 +98,40 @@ internal class OfflineSpeechEngine(
 
                 // Append only after a valid 206 response. Some mirrors ignore Range
                 // and return 200; in that case restart cleanly instead of corrupting ZIP.
+                check(existingBytes == 0L || response != HttpURLConnection.HTTP_PARTIAL ||
+                    connection.getHeaderField("Content-Range") != null) {
+                    "Serwer nie podał zakresu wznawiania pobierania"
+                }
+                check(existingBytes > 0L || response == HttpURLConnection.HTTP_OK) {
+                    "Serwer zwrócił nieoczekiwany częściowy plik"
+                }
                 val append = existingBytes > 0L && response == HttpURLConnection.HTTP_PARTIAL
+                var rangeTotal = -1L
                 if (append) {
-                    val contentRange = connection.getHeaderField("Content-Range")
-                    val rangeStart = Regex("^bytes (\\d+)-").find(contentRange.orEmpty())
-                        ?.groupValues?.get(1)?.toLongOrNull()
-                    check(rangeStart == existingBytes) { "Serwer zwrócił niezgodny zakres pobierania" }
+                    val contentRange = connection.getHeaderField("Content-Range").orEmpty()
+                    val match = Regex("^bytes (\\d+)-(\\d+)/(\\d+|\\*)$").matchEntire(contentRange)
+                        ?: error("Serwer zwrócił nieprawidłowy zakres pobierania")
+                    val rangeStart = match.groupValues[1].toLong()
+                    val rangeEnd = match.groupValues[2].toLong()
+                    rangeTotal = match.groupValues[3].toLongOrNull() ?: -1L
+                    check(rangeStart == existingBytes && rangeEnd >= rangeStart) {
+                        "Serwer zwrócił niezgodny zakres pobierania"
+                    }
+                    if (rangeTotal > 0L) check(rangeEnd < rangeTotal) {
+                        "Nieprawidłowa całkowita długość pliku modelu"
+                    }
+                    val declaredRangeLength = rangeEnd - rangeStart + 1L
+                    if (connection.contentLengthLong > 0L) check(connection.contentLengthLong == declaredRangeLength) {
+                        "Długość odpowiedzi nie zgadza się z zakresem pobierania"
+                    }
                 }
                 val offset = if (append) existingBytes else 0L
                 val responseLength = connection.contentLengthLong
-                val expectedBytes = if (responseLength > 0L) offset + responseLength else -1L
+                val expectedBytes = when {
+                    append && rangeTotal > 0L -> rangeTotal
+                    responseLength > 0L -> offset + responseLength
+                    else -> -1L
+                }
                 var downloadedBytes = offset
                 var lastProgressBucket = -1
                 var lastUnknownLengthReport = downloadedBytes
