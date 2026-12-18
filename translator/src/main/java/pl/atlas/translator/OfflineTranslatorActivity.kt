@@ -436,7 +436,13 @@ class OfflineTranslatorActivity : Activity() {
         }
         val languages = supportedLanguages
         val labels = languages.map { language ->
-            "${languageName(language)} — ${if (engine.isInstalled(language)) "ZAINSTALOWANY" else "POBIERZ MODEL"}"
+            val state = when {
+                engine.isInstalled(language) -> "ZAINSTALOWANY"
+                engine.partialDownloadBytes(language) > 0L ->
+                    "WZNÓW POBIERANIE • ${engine.partialDownloadBytes(language) / (1024L * 1024L)} MB"
+                else -> "POBIERZ MODEL"
+            }
+            "${languageName(language)} — $state"
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Modele Vosk — dyktowanie offline")
