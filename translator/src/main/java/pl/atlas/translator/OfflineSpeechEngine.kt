@@ -13,6 +13,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
 
 /**
@@ -30,6 +31,8 @@ internal class OfflineSpeechEngine(
     private val executor = Executors.newSingleThreadExecutor()
     private val downloading = AtomicBoolean(false)
     private val listening = AtomicBoolean(false)
+    private val sessionGeneration = AtomicInteger(0)
+    private val serviceLock = Any()
     private var model: Model? = null
     private var modelLanguage: String? = null
     private var service: SpeechService? = null
@@ -157,11 +160,16 @@ internal class OfflineSpeechEngine(
             onStatus("Brak lokalnego modelu mowy. Pobierz pakiet dla wybranego języka.")
             return
         }
+
+        // Invalidate any queued startup before creating a new session. This
+        // prevents a fast START-STOP-START sequence from opening two microphones.
         stop()
+        val session = sessionGeneration.incrementAndGet()
         listening.set(true)
         onStatus("Uruchamiam lokalne rozpoznawanie mowy…")
         executor.execute {
             try {
+                if (!isCurrentSession(session)) return@execute
                 val modelKey = key(language)
                 val loaded = if (model != null && modelLanguage == modelKey) {
                     model!!
@@ -172,48 +180,68 @@ internal class OfflineSpeechEngine(
                         modelLanguage = modelKey
                     }
                 }
-                if (!listening.get()) return@execute
+                if (!isCurrentSession(session)) return@execute
+
                 val recognizer = Recognizer(loaded, 16000.0f)
                 val speech = SpeechService(recognizer, 16000.0f)
-                service = speech
-                if (!listening.get()) {
-                    speech.stop()
-                    speech.shutdown()
-                    service = null
-                    return@execute
-                }
-                speech.startListening(object : RecognitionListener {
-                    override fun onPartialResult(hypothesis: String?) {
-                        val text = parse(hypothesis)
-                        if (text.isNotBlank()) {
-                            onPartialText(text)
-                            onStatus("Słucham… rozpoznano: $text")
+                synchronized(serviceLock) {
+                    if (!isCurrentSession(session)) {
+                        try { speech.stop() } catch (_: Exception) { }
+                        try { speech.shutdown() } catch (_: Exception) { }
+                        return@synchronized
+                    }
+                    service = speech
+                    speech.startListening(object : RecognitionListener {
+                        override fun onPartialResult(hypothesis: String?) {
+                            if (!isCurrentSession(session)) return
+                            val text = parse(hypothesis)
+                            if (text.isNotBlank()) {
+                                onPartialText(text)
+                                onStatus("Słucham… rozpoznano: $text")
+                            }
                         }
-                    }
-                    // Vosk emits onResult when an utterance endpoint is detected.
-                    // Use that silence boundary for hands-free turn handoff.
-                    override fun onResult(hypothesis: String?) = deliver(hypothesis, final = true)
-                    override fun onFinalResult(hypothesis: String?) = deliver(hypothesis)
-                    override fun onError(exception: Exception?) {
-                        onStatus("Błąd rozpoznawania mowy: ${exception?.localizedMessage ?: "nieznany błąd"}")
-                        stop()
-                    }
-                    override fun onTimeout() {
-                        onStatus("Nasłuchiwanie zakończone.")
-                        stop()
-                    }
-                })
-                if (listening.get()) onStatus("DYKTOWANIE OFFLINE AKTYWNE. Mów teraz. Naciśnij STOP po zakończeniu.")
+                        // Vosk emits onResult when an utterance endpoint is detected.
+                        // Use that silence boundary for hands-free turn handoff.
+                        override fun onResult(hypothesis: String?) {
+                            if (isCurrentSession(session)) deliver(hypothesis, final = true)
+                        }
+                        override fun onFinalResult(hypothesis: String?) {
+                            if (isCurrentSession(session)) deliver(hypothesis)
+                        }
+                        override fun onError(exception: Exception?) {
+                            if (isCurrentSession(session)) {
+                                onStatus("Błąd rozpoznawania mowy: ${exception?.localizedMessage ?: "nieznany błąd"}")
+                                stop()
+                            }
+                        }
+                        override fun onTimeout() {
+                            if (isCurrentSession(session)) {
+                                onStatus("Nasłuchiwanie zakończone.")
+                                stop()
+                            }
+                        }
+                    })
+                }
+                if (isCurrentSession(session)) {
+                    onStatus("DYKTOWANIE OFFLINE AKTYWNE. Mów teraz. Naciśnij STOP po zakończeniu.")
+                }
             } catch (error: Exception) {
-                listening.set(false)
-                val failedService = service
-                service = null
-                try { failedService?.stop() } catch (_: Exception) { }
-                try { failedService?.shutdown() } catch (_: Exception) { }
-                onStatus("Nie można uruchomić modelu mowy: ${error.localizedMessage ?: "błąd"}")
+                if (sessionGeneration.get() == session) {
+                    listening.set(false)
+                    synchronized(serviceLock) {
+                        val failedService = service
+                        service = null
+                        try { failedService?.stop() } catch (_: Exception) { }
+                        try { failedService?.shutdown() } catch (_: Exception) { }
+                    }
+                    onStatus("Nie można uruchomić modelu mowy: ${error.localizedMessage ?: "błąd"}")
+                }
             }
         }
     }
+
+    private fun isCurrentSession(session: Int): Boolean =
+        listening.get() && sessionGeneration.get() == session
 
     private fun parse(json: String?): String = try {
         val payload = JSONObject(json ?: "{}")
@@ -232,11 +260,15 @@ internal class OfflineSpeechEngine(
     }
 
     fun stop() {
+        // Invalidate queued or in-flight starts before releasing the service.
+        sessionGeneration.incrementAndGet()
         listening.set(false)
-        val activeService = service
-        service = null
-        try { activeService?.stop() } catch (_: Exception) { }
-        try { activeService?.shutdown() } catch (_: Exception) { }
+        synchronized(serviceLock) {
+            val activeService = service
+            service = null
+            try { activeService?.stop() } catch (_: Exception) { }
+            try { activeService?.shutdown() } catch (_: Exception) { }
+        }
     }
 
     fun close() {
