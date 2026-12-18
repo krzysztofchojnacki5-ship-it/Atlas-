@@ -33,6 +33,7 @@ internal class OfflineSpeechEngine(
     private val listening = AtomicBoolean(false)
     private val sessionGeneration = AtomicInteger(0)
     private val serviceLock = Any()
+    private val installLock = Any()
     private val maxModelArchiveBytes = 1_000_000_000L
     private val finalResultLock = Any()
     private var lastDeliveredFinalText = ""
@@ -56,9 +57,23 @@ internal class OfflineSpeechEngine(
     private fun directory(language: String) =
         File(appContext.filesDir, "speech-models/${key(language)}")
 
-    fun isInstalled(language: String): Boolean {
+    private fun hasValidModel(root: File): Boolean =
+        File(root, "am/final.mdl").isFile && File(root, "conf").isDirectory
+
+    fun isInstalled(language: String): Boolean = synchronized(installLock) {
         val root = directory(language)
-        return File(root, "am/final.mdl").isFile && File(root, "conf").isDirectory
+        val backup = File(root.parentFile, "${root.name}.previous")
+        if (hasValidModel(root)) {
+            // A crash after activation but before backup cleanup leaves a stale backup.
+            if (backup.exists()) backup.deleteRecursively()
+            true
+        } else if (hasValidModel(backup)) {
+            // Recover the last known-good model if the process died mid-swap.
+            root.deleteRecursively()
+            backup.renameTo(root) && hasValidModel(root)
+        } else {
+            false
+        }
     }
 
     private fun partialArchive(language: String): File =
@@ -223,47 +238,47 @@ internal class OfflineSpeechEngine(
                     else staging.listFiles()?.firstOrNull { File(it, "am/final.mdl").isFile }
                         ?: error("Archiwum nie zawiera kompletnego modelu")
                 check(File(root, "conf").isDirectory) { "Model nie zawiera konfiguracji" }
-                val destination = directory(language)
-                val parent = destination.parentFile ?: error("Brak katalogu docelowego modelu")
-                parent.mkdirs()
-                val candidate = File(parent, "${destination.name}.installing")
-                val backup = File(parent, "${destination.name}.previous")
-                candidate.deleteRecursively()
-                backup.deleteRecursively()
+                synchronized(installLock) {
+                    val destination = directory(language)
+                    val parent = destination.parentFile ?: error("Brak katalogu docelowego modelu")
+                    parent.mkdirs()
+                    val candidate = File(parent, "${destination.name}.installing")
+                    val backup = File(parent, "${destination.name}.previous")
+                    candidate.deleteRecursively()
+                    backup.deleteRecursively()
 
-                // Prepare and validate the replacement before touching the active model.
-                root.copyRecursively(candidate, overwrite = true)
-                check(File(candidate, "am/final.mdl").isFile && File(candidate, "conf").isDirectory) {
-                    "Przygotowany model jest niekompletny"
+                    // Prepare and validate the replacement before touching the active model.
+                    root.copyRecursively(candidate, overwrite = true)
+                    check(hasValidModel(candidate)) { "Przygotowany model jest niekompletny" }
+                    val hadPreviousModel = destination.exists()
+                    if (hadPreviousModel) check(destination.renameTo(backup)) {
+                        "Nie można zabezpieczyć poprzedniego modelu"
+                    }
+                    if (!candidate.renameTo(destination)) {
+                        if (hadPreviousModel) backup.renameTo(destination)
+                        error("Nie można aktywować pobranego modelu")
+                    }
+                    if (!hasValidModel(destination)) {
+                        destination.deleteRecursively()
+                        if (hadPreviousModel) backup.renameTo(destination)
+                        error("Weryfikacja zainstalowanego modelu nie powiodła się")
+                    }
+                    backup.deleteRecursively()
                 }
-                val hadPreviousModel = destination.exists()
-                if (hadPreviousModel) check(destination.renameTo(backup)) {
-                    "Nie można zabezpieczyć poprzedniego modelu"
-                }
-                if (!candidate.renameTo(destination)) {
-                    if (hadPreviousModel) backup.renameTo(destination)
-                    error("Nie można aktywować pobranego modelu")
-                }
-                if (!isInstalled(language)) {
-                    destination.deleteRecursively()
-                    if (hadPreviousModel) backup.renameTo(destination)
-                    error("Weryfikacja zainstalowanego modelu nie powiodła się")
-                }
-                backup.deleteRecursively()
                 staging.deleteRecursively()
                 archive.delete()
                 onStatus("Model mowy zainstalowany. Dyktowanie działa teraz bez internetu.")
                 onReady?.invoke()
             } catch (error: Exception) {
                 staging.deleteRecursively()
-                val destination = directory(language)
-                val candidate = File(destination.parentFile, "${destination.name}.installing")
-                val backup = File(destination.parentFile, "${destination.name}.previous")
-                candidate.deleteRecursively()
-                if (backup.exists()) {
-                    if (isInstalled(language)) {
+                synchronized(installLock) {
+                    val destination = directory(language)
+                    val candidate = File(destination.parentFile, "${destination.name}.installing")
+                    val backup = File(destination.parentFile, "${destination.name}.previous")
+                    candidate.deleteRecursively()
+                    if (hasValidModel(destination)) {
                         backup.deleteRecursively()
-                    } else {
+                    } else if (hasValidModel(backup)) {
                         destination.deleteRecursively()
                         backup.renameTo(destination)
                     }
