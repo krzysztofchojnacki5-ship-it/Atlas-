@@ -272,7 +272,7 @@ class OfflineTranslatorActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(3), dp(5), dp(3), dp(14))
         }
-        header.addView(label("◈  ATLAS", 30f, white, true))
+        header.addView(label("◆  ATLAS", 30f, white, true))
         header.addView(label("T Ł U M A C Z   O F F L I N E", 12f, cyan, true))
         header.addView(label("Tłumacz tekst, mowę i obraz — także bez internetu.", 13f, Color.rgb(166, 190, 211)))
         page.addView(header)
@@ -286,8 +286,8 @@ class OfflineTranslatorActivity : Activity() {
         }
         page.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
 
-        section("KIERUNEK TŁUMACZENIA")
-        directionButton = actionButton(directionLabel(), false) {
+        section("↔  KIERUNEK TŁUMACZENIA")
+        directionButton = actionButton("⇄  " + directionLabel(), false) {
             if (dictationActive || autoConversationMode) {
                 Toast.makeText(this@OfflineTranslatorActivity, "Zatrzymaj dyktowanie przed zmianą kierunku.", Toast.LENGTH_SHORT).show()
                 return@actionButton
@@ -296,7 +296,7 @@ class OfflineTranslatorActivity : Activity() {
             sourceLanguage = targetLanguage
             targetLanguage = oldSource
             persistSettings()
-            directionButton.text = directionLabel()
+            directionButton.text = "⇄  " + directionLabel()
             result.text = "Tutaj pojawi się tłumaczenie."
             lastSourceText = ""
             lastTranslatedText = ""
@@ -304,12 +304,12 @@ class OfflineTranslatorActivity : Activity() {
         }
         page.addView(directionButton, LinearLayout.LayoutParams(-1, -2))
         addGap(7)
-        languageButton = actionButton("WYBIERZ JĘZYKI  ·  POLSKI / ANGIELSKI / NIEMIECKI") { selectLanguages() }
+        languageButton = actionButton("🌐  WYBIERZ JĘZYKI  ·  🇵🇱 POLSKI / 🇬🇧 ANGIELSKI / 🇩🇪 NIEMIECKI") { selectLanguages() }
         page.addView(languageButton, LinearLayout.LayoutParams(-1, -2))
 
-        section("WPISZ LUB DYKTUJ")
+        section("✍️  WPISZ LUB DYKTUJ")
         val inputCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        inputCard.addView(label("TEKST DO TŁUMACZENIA", 11f, cyan, true))
+        inputCard.addView(label("✍️  TEKST DO TŁUMACZENIA", 11f, cyan, true))
         input = EditText(this).apply {
             hint = "Wpisz tekst do przetłumaczenia…"
             setTextColor(white)
@@ -330,13 +330,13 @@ class OfflineTranslatorActivity : Activity() {
             bottomMargin = dp(5)
         })
 
-        section("GOTOWE TŁUMACZENIE")
+        section("🌍  GOTOWE TŁUMACZENIE")
         val resultCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val resultHeading = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
         }
-        resultHeading.addView(label("WYNIK", 11f, cyan, true), LinearLayout.LayoutParams(0, -2, 1f))
+        resultHeading.addView(label("✓  WYNIK", 11f, cyan, true), LinearLayout.LayoutParams(0, -2, 1f))
         resultHeading.addView(actionButton("KOPIUJ") {
             val translatedText = result.text.toString().trim()
             if (translatedText.isBlank() || translatedText == "Tutaj pojawi się tłumaczenie.") {
@@ -363,7 +363,7 @@ class OfflineTranslatorActivity : Activity() {
         val primaryActions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        dictationButton = actionButton("🎙  START DYKTOWANIA OFFLINE") {
+        dictationButton = actionButton("🎙️  START DYKTOWANIA OFFLINE") {
             when {
                 autoConversationMode -> stopAutoConversation()
                 dictationActive -> stopOfflineDictation()
@@ -379,20 +379,20 @@ class OfflineTranslatorActivity : Activity() {
             })
         })
         addGap(6)
-        primaryActions.addView(actionButton("▣  ZDJĘCIE APARATEM — OCR") { capturePhotoForOcr() })
+        primaryActions.addView(actionButton("📸  ZDJĘCIE APARATEM — OCR") { capturePhotoForOcr() })
         addGap(6)
-        primaryActions.addView(actionButton("▤  OCR — TEKST Z GALERII") { chooseImageForOcr() })
+        primaryActions.addView(actionButton("🖼️  OCR — TEKST Z GALERII") { chooseImageForOcr() })
         addCard(primaryActions)
 
-        section("ROZMOWA DWÓCH OSÓB")
+        section("💬  ROZMOWA DWÓCH OSÓB")
         val conversationCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        conversationButton = actionButton("TRYB ROZMOWY: WYŁĄCZONY") {
+        conversationButton = actionButton("💬  TRYB ROZMOWY: WYŁĄCZONY") {
             if (dictationActive || autoConversationMode) {
                 Toast.makeText(this@OfflineTranslatorActivity, "Zatrzymaj dyktowanie przed zmianą trybu rozmowy.", Toast.LENGTH_SHORT).show()
                 return@actionButton
             }
             conversationMode = !conversationMode
-            conversationButton.text = if (conversationMode) "TRYB ROZMOWY: WŁĄCZONY" else "TRYB ROZMOWY: WYŁĄCZONY"
+            conversationButton.text = if (conversationMode) "💬  TRYB ROZMOWY: WŁĄCZONY" else "💬  TRYB ROZMOWY: WYŁĄCZONY"
             persistSettings()
             status.text = if (conversationMode) {
                 "Tryb rozmowy aktywny. Teraz mówi osoba: ${languageName(sourceLanguage)}. Po tłumaczeniu odczytam wynik i oddam głos drugiej osobie."
@@ -402,28 +402,28 @@ class OfflineTranslatorActivity : Activity() {
         }
         conversationCard.addView(conversationButton)
         addGap(6)
-        autoConversationButton = actionButton("AUTO ROZMOWA: START") {
+        autoConversationButton = actionButton("🎧  AUTO ROZMOWA: START") {
             if (autoConversationMode) stopAutoConversation() else startAutoConversation()
         }
         conversationCard.addView(autoConversationButton)
         addCard(conversationCard)
 
-        section("NARZĘDZIA I ZAPISANE TŁUMACZENIA")
+        section("🧰  NARZĘDZIA I ZAPISANE TŁUMACZENIA")
         val toolsCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        languagePacksButton = actionButton("PAKIETY JĘZYKOWE — ZARZĄDZAJ") { showLanguagePacks() }
+        languagePacksButton = actionButton("🌐  PAKIETY JĘZYKOWE — ZARZĄDZAJ") { showLanguagePacks() }
         toolsCard.addView(languagePacksButton)
         addGap(5)
-        toolsCard.addView(actionButton("POBIERZ / ZARZĄDZAJ MODELEM VOSK") { showSpeechLanguagePacks() })
+        toolsCard.addView(actionButton("📥  POBIERZ / ZARZĄDZAJ MODELEM VOSK") { showSpeechLanguagePacks() })
         addGap(5)
-        toolsCard.addView(actionButton("ODCZYTAJ WYNIK — GŁOS OFFLINE") { speakResultOffline() })
+        toolsCard.addView(actionButton("🔊  ODCZYTAJ WYNIK — GŁOS OFFLINE") { speakResultOffline() })
         addGap(5)
-        toolsCard.addView(actionButton("ZAPISZ W ULUBIONYCH") { saveFavourite() })
+        toolsCard.addView(actionButton("⭐  ZAPISZ W ULUBIONYCH") { saveFavourite() })
         addGap(5)
-        toolsCard.addView(actionButton("HISTORIA TŁUMACZEŃ") { showSavedEntries("history", "Historia tłumaczeń") })
+        toolsCard.addView(actionButton("🕘  HISTORIA TŁUMACZEŃ") { showSavedEntries("history", "Historia tłumaczeń") })
         addGap(5)
-        toolsCard.addView(actionButton("ULUBIONE ZWROTY") { showSavedEntries("favourites", "Ulubione zwroty") })
+        toolsCard.addView(actionButton("⭐  ULUBIONE ZWROTY") { showSavedEntries("favourites", "Ulubione zwroty") })
         addGap(5)
-        toolsCard.addView(actionButton("UDOSTĘPNIJ TŁUMACZENIE") {
+        toolsCard.addView(actionButton("↗️  UDOSTĘPNIJ TŁUMACZENIE") {
             val translatedText = result.text.toString().trim()
             if (translatedText.isBlank() || translatedText == "Tutaj pojawi się tłumaczenie.") {
                 Toast.makeText(this@OfflineTranslatorActivity, "Najpierw wykonaj tłumaczenie.", Toast.LENGTH_SHORT).show()
@@ -1004,13 +1004,13 @@ class OfflineTranslatorActivity : Activity() {
             Toast.makeText(this, "Zatrzymaj dyktowanie przed zmianą języków.", Toast.LENGTH_SHORT).show()
             return
         }
-        val labels = supportedLanguages.map { languageName(it) }.toTypedArray()
+        val labels = supportedLanguages.map { languageDisplayName(it) }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Wybierz język, w którym wpisujesz lub mówisz")
             .setItems(labels) { _, sourceIndex ->
                 val selectedSource = supportedLanguages[sourceIndex]
                 val targetLanguages = supportedLanguages.filter { it != selectedSource }
-                val targetLabels = targetLanguages.map { languageName(it) }.toTypedArray()
+                val targetLabels = targetLanguages.map { languageDisplayName(it) }.toTypedArray()
                 AlertDialog.Builder(this)
                     .setTitle("Wybierz język tłumaczenia")
                     .setItems(targetLabels) { _, targetIndex ->
@@ -1145,7 +1145,14 @@ class OfflineTranslatorActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun directionLabel(): String =
-        "${languageName(sourceLanguage)}  ⇄  ${languageName(targetLanguage)}  •  ZMIEŃ KIERUNEK"
+        "${languageDisplayName(sourceLanguage)}  ⇄  ${languageDisplayName(targetLanguage)}  •  ZMIEŃ KIERUNEK"
+
+    private fun languageDisplayName(language: String): String = when (language) {
+        TranslateLanguage.POLISH -> "🇵🇱  POLSKI"
+        TranslateLanguage.ENGLISH -> "🇬🇧  ANGIELSKI"
+        TranslateLanguage.GERMAN -> "🇩🇪  NIEMIECKI"
+        else -> languageName(language)
+    }
 
     private fun languageName(language: String): String = when (language) {
         TranslateLanguage.POLISH -> "POLSKI"
