@@ -109,7 +109,7 @@ class OfflineTranslatorActivity : Activity() {
                             status.text = message
                         } else {
                             dictationActive = false
-                            if (::dictationButton.isInitialized) dictationButton.text = "START DYKTOWANIA OFFLINE"
+                            if (::dictationButton.isInitialized) dictationButton.text = "🎙️  START DYKTOWANIA OFFLINE"
                         }
                     }
                 }
@@ -576,7 +576,7 @@ class OfflineTranslatorActivity : Activity() {
         }
         offlineSpeechEngine?.stop()
         dictationActive = false
-        dictationButton.text = "START DYKTOWANIA OFFLINE"
+        dictationButton.text = "🎙️  START DYKTOWANIA OFFLINE"
         status.text = "Dyktowanie zatrzymane. Rozpoznany tekst pozostał w polu. Naciśnij TŁUMACZ."
     }
 
@@ -658,7 +658,7 @@ class OfflineTranslatorActivity : Activity() {
         offlineSpeechEngine?.stop()
         textToSpeech?.stop()
         dictationActive = false
-        dictationButton.text = "START DYKTOWANIA OFFLINE"
+        dictationButton.text = "🎙️  START DYKTOWANIA OFFLINE"
         autoConversationButton.text = "AUTO ROZMOWA: START"
         status.text = "Auto rozmowa zatrzymana."
     }
@@ -833,7 +833,7 @@ class OfflineTranslatorActivity : Activity() {
                             sourceLanguage = requestTargetLanguage
                             targetLanguage = requestSourceLanguage
                             persistSettings()
-                            directionButton.text = directionLabel()
+                            directionButton.text = "⇄  " + directionLabel()
                             createTranslator()
                             input.text.clear()
                             status.text = "Gotowe. Odczytuję wynik. Teraz mówi druga osoba: ${languageName(sourceLanguage)}."
@@ -953,7 +953,7 @@ class OfflineTranslatorActivity : Activity() {
                 lastTargetLanguage = targetLanguage
                 input.setText(lastSourceText)
                 result.text = lastTranslatedText
-                directionButton.text = directionLabel()
+                directionButton.text = "⇄  " + directionLabel()
                 createTranslator()
                 status.text = "Wczytano zapisany zwrot. Możesz go ponownie przetłumaczyć."
             }
@@ -1020,7 +1020,7 @@ class OfflineTranslatorActivity : Activity() {
                         lastSourceText = ""
                         lastTranslatedText = ""
                         result.text = "Tutaj pojawi się tłumaczenie."
-                        directionButton.text = directionLabel()
+                        directionButton.text = "⇄  " + directionLabel()
                         createTranslator()
                         status.text = "Wybrano parę ${languageName(sourceLanguage)} → ${languageName(targetLanguage)}. Model zostanie pobrany przy pierwszym tłumaczeniu przez Wi-Fi."
                     }
