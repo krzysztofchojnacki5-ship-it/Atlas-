@@ -66,6 +66,9 @@ class MainActivity : Activity() {
         root.addView(text("Jeden MASTER. Zespół specjalistów. Wspólna pamięć.",17f))
         root.addView(statusView().also { status = it })
         root.addView(button("CZAT Z ATLAS MASTER") { showChat() })
+        root.addView(button("TŁUMACZ OFFLINE PL ↔ EN") {
+            startActivity(Intent(this, OfflineTranslatorActivity::class.java))
+        })
         root.addView(button("ZESPÓŁ AGENTÓW") { showAgents() })
         root.addView(button("DOSTAWCA I MODELE") { showSetup() })
         root.addView(button("PAMIĘĆ I HISTORIA ZADAŃ") { showMemory() })

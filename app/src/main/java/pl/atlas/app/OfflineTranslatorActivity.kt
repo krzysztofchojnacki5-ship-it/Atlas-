@@ -1,0 +1,767 @@
+package pl.atlas.app
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.ClipData
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import android.provider.MediaStore
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.content.pm.PackageManager
+import android.os.Build
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import androidx.core.content.FileProvider
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.nl.translate.TranslateRemoteModel
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.Translator
+import com.google.mlkit.nl.translate.TranslatorOptions
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * On-device Polish/English/German translator.
+ * Translation history and favourites are stored locally on the device.
+ * Language models are downloaded once and then used locally by ML Kit.
+ */
+class OfflineTranslatorActivity : Activity() {
+    private var sourceLanguage = TranslateLanguage.POLISH
+    private var targetLanguage = TranslateLanguage.ENGLISH
+    private val supportedLanguages = listOf(
+        TranslateLanguage.POLISH,
+        TranslateLanguage.ENGLISH,
+        TranslateLanguage.GERMAN
+    )
+    private var translator: Translator? = null
+    private var textRecognizer: TextRecognizer? = null
+    private var textToSpeech: TextToSpeech? = null
+    private var ttsInitialized = false
+    private var speechRecognizer: SpeechRecognizer? = null
+    private val speechPermissionRequestCode = 4109
+    private val ocrRequestCode = 4108
+    private val cameraRequestCode = 4110
+    private var cameraPhotoUri: Uri? = null
+    private lateinit var status: TextView
+    private lateinit var input: EditText
+    private lateinit var result: TextView
+    private lateinit var translateButton: Button
+    private lateinit var directionButton: Button
+    private lateinit var languageButton: Button
+    private val storage by lazy { getSharedPreferences("atlas_translator_local", MODE_PRIVATE) }
+    private var lastSourceText = ""
+    private var lastTranslatedText = ""
+    private var lastSourceLanguage = TranslateLanguage.POLISH
+    private var lastTargetLanguage = TranslateLanguage.ENGLISH
+    private var conversationMode = false
+    private lateinit var conversationButton: Button
+    private val screenBackground = Color.rgb(7, 17, 31)
+    private val panel = Color.rgb(15, 35, 58)
+    private val cyan = Color.rgb(22, 207, 255)
+    private val white = Color.rgb(235, 245, 255)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        restoreSettings()
+        render()
+        createTranslator()
+        initializeTextToSpeech()
+    }
+
+    private fun restoreSettings() {
+        val savedSource = storage.getString("source_language", TranslateLanguage.POLISH)
+        val savedTarget = storage.getString("target_language", TranslateLanguage.ENGLISH)
+        if (savedSource != null && savedTarget != null &&
+            savedSource in supportedLanguages && savedTarget in supportedLanguages &&
+            savedSource != savedTarget
+        ) {
+            sourceLanguage = savedSource
+            targetLanguage = savedTarget
+        }
+        conversationMode = storage.getBoolean("conversation_mode", false)
+    }
+
+    private fun persistSettings() {
+        storage.edit()
+            .putString("source_language", sourceLanguage)
+            .putString("target_language", targetLanguage)
+            .putBoolean("conversation_mode", conversationMode)
+            .apply()
+    }
+
+    private fun createTranslator() {
+        translator?.close()
+        val options = TranslatorOptions.Builder()
+            .setSourceLanguage(sourceLanguage)
+            .setTargetLanguage(targetLanguage)
+            .build()
+        translator = Translation.getClient(options)
+        status.text = "Model ${languageName(sourceLanguage)} → ${languageName(targetLanguage)}. Gotowy do pobrania."
+    }
+
+    private fun render() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 24, 22, 18)
+            setBackgroundColor(screenBackground)
+        }
+        root.addView(TextView(this).apply {
+            text = "TŁUMACZ OFFLINE"
+            textSize = 25f
+            setTextColor(cyan)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 8, 0, 12)
+        })
+        root.addView(TextView(this).apply {
+            text = "Po jednorazowym pobraniu modelu tłumaczenie działa lokalnie, również bez internetu."
+            textSize = 14f
+            setTextColor(white)
+            setPadding(0, 0, 0, 12)
+        })
+        directionButton = Button(this).apply {
+            setOnClickListener {
+                val oldSource = sourceLanguage
+                sourceLanguage = targetLanguage
+                targetLanguage = oldSource
+                persistSettings()
+                text = directionLabel()
+                result.text = "Tutaj pojawi się tłumaczenie."
+                lastSourceText = ""
+                lastTranslatedText = ""
+                createTranslator()
+            }
+        }
+        directionButton.text = directionLabel()
+        root.addView(directionButton)
+
+        languageButton = Button(this).apply {
+            text = "WYBIERZ JĘZYKI"
+            setOnClickListener { selectLanguages() }
+        }
+        root.addView(languageButton)
+
+        root.addView(Button(this).apply {
+            text = "ZARZĄDZAJ PAKIETAMI JĘZYKOWYMI"
+            setOnClickListener { showLanguagePacks() }
+        })
+
+        conversationButton = Button(this).apply {
+            text = "TRYB ROZMOWY: WYŁĄCZONY"
+            setOnClickListener {
+                conversationMode = !conversationMode
+                text = if (conversationMode) "TRYB ROZMOWY: WŁĄCZONY" else "TRYB ROZMOWY: WYŁĄCZONY"
+                persistSettings()
+                status.text = if (conversationMode) {
+                    "Tryb rozmowy aktywny. Po każdym tłumaczeniu kierunek zmieni się dla drugiej osoby."
+                } else {
+                    "Tryb rozmowy wyłączony. Kierunek zmieniasz ręcznie."
+                }
+            }
+        }
+        root.addView(conversationButton)
+
+        status = TextView(this).apply {
+            textSize = 13f
+            setTextColor(cyan)
+            setPadding(0, 10, 0, 10)
+            text = "Przygotowanie tłumacza…"
+        }
+        root.addView(status)
+
+        input = EditText(this).apply {
+            hint = "Wpisz tekst do przetłumaczenia…"
+            setTextColor(white)
+            setHintTextColor(Color.LTGRAY)
+            setBackgroundColor(panel)
+            minLines = 5
+            gravity = android.view.Gravity.TOP
+            setPadding(14, 12, 14, 12)
+        }
+        root.addView(input, LinearLayout.LayoutParams(-1, dp(150)))
+
+        translateButton = Button(this).apply {
+            text = "TŁUMACZ"
+            setOnClickListener { translate() }
+        }
+        root.addView(translateButton)
+
+        root.addView(TextView(this).apply {
+            text = "WYNIK"
+            textSize = 13f
+            setTextColor(cyan)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 12, 0, 4)
+        })
+        result = TextView(this).apply {
+            text = "Tutaj pojawi się tłumaczenie."
+            textSize = 18f
+            setTextColor(white)
+            setBackgroundColor(panel)
+            setPadding(14, 14, 14, 14)
+            minLines = 4
+            setTextIsSelectable(true)
+        }
+        root.addView(result, LinearLayout.LayoutParams(-1, dp(130)))
+
+        root.addView(Button(this).apply {
+            text = "DYKTUJ — ROZPOZNAWANIE OFFLINE"
+            setOnClickListener { startOfflineDictation() }
+        })
+        root.addView(Button(this).apply {
+            text = "ODCZYTAJ WYNIK — GŁOS OFFLINE"
+            setOnClickListener { speakResultOffline() }
+        })
+        root.addView(Button(this).apply {
+            text = "ZDJĘCIE APARATEM — OCR"
+            setOnClickListener { capturePhotoForOcr() }
+        })
+        root.addView(Button(this).apply {
+            text = "OCR — ODCZYTAJ TEKST Z GALERII"
+            setOnClickListener { chooseImageForOcr() }
+        })
+        root.addView(Button(this).apply {
+            text = "ZAPISZ W ULUBIONYCH"
+            setOnClickListener { saveFavourite() }
+        })
+        root.addView(Button(this).apply {
+            text = "HISTORIA TŁUMACZEŃ"
+            setOnClickListener { showSavedEntries("history", "Historia tłumaczeń") }
+        })
+        root.addView(Button(this).apply {
+            text = "ULUBIONE ZWROTY"
+            setOnClickListener { showSavedEntries("favourites", "Ulubione zwroty") }
+        })
+        root.addView(Button(this).apply {
+            text = "WYCZYŚĆ HISTORIĘ"
+            setOnClickListener { clearHistory() }
+        })
+        root.addView(Button(this).apply {
+            text = "WRÓĆ DO ATLAS"
+            setOnClickListener { finish() }
+        })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun startOfflineDictation() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            Toast.makeText(this, "Rozpoznawanie offline wymaga Androida 12 lub nowszego.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), speechPermissionRequestCode)
+            return
+        }
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            Toast.makeText(
+                this,
+                "System nie udostępnia lokalnego rozpoznawania mowy. Sprawdź, czy w usługach rozpoznawania mowy jest pobrany pakiet offline.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        speechRecognizer?.destroy()
+        speechRecognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { recognizer ->
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    status.text = "Słucham… mów teraz."
+                }
+                override fun onBeginningOfSpeech() {
+                    status.text = "Rozpoznaję mowę lokalnie…"
+                }
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() {
+                    status.text = "Przetwarzam nagranie na urządzeniu…"
+                }
+                override fun onError(error: Int) {
+                    status.text = "Rozpoznawanie mowy nie powiodło się (kod $error)."
+                }
+                override fun onResults(results: Bundle?) {
+                    val recognized = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                    if (recognized.isNullOrBlank()) {
+                        status.text = "Nie rozpoznano wypowiedzi."
+                    } else {
+                        input.setText(recognized)
+                        input.setSelection(input.text.length)
+                        status.text = "Dyktowanie offline zakończone. Sprawdź tekst i wybierz TŁUMACZ."
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            val languageTag = speechLanguageTag(sourceLanguage)
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            }
+            recognizer.startListening(intent)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == speechPermissionRequestCode) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                startOfflineDictation()
+            } else {
+                Toast.makeText(this, "Bez zgody na mikrofon dyktowanie nie zadziała.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun initializeTextToSpeech() {
+        textToSpeech = TextToSpeech(this) { resultCode ->
+            ttsInitialized = resultCode == TextToSpeech.SUCCESS
+            if (!ttsInitialized) {
+                status.text = "Syntezator mowy systemu Android jest niedostępny."
+            }
+        }
+    }
+
+    private fun speakResultOffline() {
+        val text = result.text.toString().trim()
+        if (text.isBlank() || text == "Tutaj pojawi się tłumaczenie.") {
+            Toast.makeText(this, "Najpierw wykonaj tłumaczenie.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val engine = textToSpeech
+        if (!ttsInitialized || engine == null) {
+            Toast.makeText(this, "Syntezator mowy nie jest jeszcze gotowy.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val languageCode = when (lastTargetLanguage) {
+            TranslateLanguage.POLISH -> "pl"
+            TranslateLanguage.ENGLISH -> "en"
+            TranslateLanguage.GERMAN -> "de"
+            else -> "pl"
+        }
+        val offlineVoice: Voice? = engine.voices?.firstOrNull {
+            it.locale.language == languageCode && !it.isNetworkConnectionRequired
+        }
+        if (offlineVoice == null) {
+            Toast.makeText(
+                this,
+                "Brak zainstalowanego głosu offline dla języka ${languageName(lastTargetLanguage)}. Pobierz głos offline w ustawieniach syntezatora Androida.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        engine.voice = offlineVoice
+        engine.language = offlineVoice.locale
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atlas-offline-result")
+    }
+
+    private fun capturePhotoForOcr() {
+        val photoFile = File(cacheDir, "atlas_ocr_${System.currentTimeMillis()}.jpg")
+        try {
+            photoFile.createNewFile()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Nie można przygotować pliku zdjęcia.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val photoUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", photoFile)
+        cameraPhotoUri = photoUri
+        val captureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+            clipData = ClipData.newUri(contentResolver, "ATLAS OCR capture", photoUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(captureIntent, cameraRequestCode)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Nie znaleziono aplikacji aparatu.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun chooseImageForOcr() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        startActivityForResult(picker, ocrRequestCode)
+    }
+
+    @Deprecated("Using Android activity result callbacks for broad device compatibility.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val imageUri = when (requestCode) {
+            cameraRequestCode -> cameraPhotoUri
+            ocrRequestCode -> data?.data
+            else -> null
+        } ?: return
+        processImageForOcr(imageUri)
+    }
+
+    private fun processImageForOcr(imageUri: Uri) {
+        status.text = "Odczytuję tekst ze zdjęcia lokalnie…"
+        try {
+            val image = InputImage.fromFilePath(this, imageUri)
+            val recognizer = textRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also {
+                textRecognizer = it
+            }
+            recognizer.process(image)
+                .addOnSuccessListener { visionText ->
+                    if (visionText.text.isBlank()) {
+                        status.text = "Nie znaleziono tekstu na zdjęciu."
+                        Toast.makeText(this, "Spróbuj wyraźniejszego zdjęcia.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        input.setText(visionText.text)
+                        input.setSelection(input.text.length)
+                        status.text = "OCR zakończony lokalnie. Sprawdź tekst i wybierz TŁUMACZ."
+                    }
+                }
+                .addOnFailureListener { error ->
+                    status.text = "Nie udało się odczytać zdjęcia: ${error.localizedMessage ?: "błąd OCR"}"
+                }
+        } catch (error: Exception) {
+            status.text = "Nie można otworzyć zdjęcia: ${error.localizedMessage ?: "błąd pliku"}"
+        }
+    }
+
+    private fun translate() {
+        val textToTranslate = input.text.toString().trim()
+        if (textToTranslate.isBlank()) {
+            Toast.makeText(this, "Wpisz tekst do tłumaczenia.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val activeTranslator = translator ?: run {
+            createTranslator()
+            translator ?: return
+        }
+        translateButton.isEnabled = false
+        translateButton.text = "PRZYGOTOWUJĘ MODEL…"
+        status.text = "Sprawdzam model. Pierwsze pobranie wymaga internetu."
+        val conditions = DownloadConditions.Builder().requireWifi().build()
+        activeTranslator.downloadModelIfNeeded(conditions)
+            .addOnSuccessListener {
+                status.text = "Model gotowy. Tłumaczenie lokalne…"
+                translateButton.text = "TŁUMACZĘ…"
+                activeTranslator.translate(textToTranslate)
+                    .addOnSuccessListener { translated ->
+                        result.text = translated
+                        lastSourceText = textToTranslate
+                        lastTranslatedText = translated
+                        lastSourceLanguage = sourceLanguage
+                        lastTargetLanguage = targetLanguage
+                        saveEntry("history", textToTranslate, translated, keepDuplicates = true, fromLanguage = lastSourceLanguage, toLanguage = lastTargetLanguage)
+                        if (conversationMode) {
+                            val previousSource = sourceLanguage
+                            sourceLanguage = targetLanguage
+                            targetLanguage = previousSource
+                            persistSettings()
+                            directionButton.text = directionLabel()
+                            createTranslator()
+                            input.text.clear()
+                            status.text = "Tłumaczenie gotowe. Teraz druga osoba może mówić lub wpisać tekst po ${languageName(sourceLanguage)}."
+                        } else {
+                            status.text = "Gotowe • tłumaczenie wykonane na urządzeniu."
+                        }
+                        translateButton.isEnabled = true
+                        translateButton.text = "TŁUMACZ"
+                    }
+                    .addOnFailureListener { error ->
+                        showFailure("Nie udało się przetłumaczyć tekstu", error)
+                    }
+            }
+            .addOnFailureListener { error ->
+                showFailure("Nie można pobrać modelu. Po pobraniu model działa offline. Sprawdź Wi-Fi i usługi Google Play.", error)
+            }
+    }
+
+    private fun saveFavourite() {
+        if (lastSourceText.isBlank() || lastTranslatedText.isBlank()) {
+            Toast.makeText(this, "Najpierw wykonaj tłumaczenie.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val wasAlreadySaved = readEntries("favourites").any {
+            it.optString("source") == lastSourceText &&
+                it.optString("translated") == lastTranslatedText &&
+                it.optString("from") == lastSourceLanguage &&
+                it.optString("to") == lastTargetLanguage
+        }
+        if (wasAlreadySaved) {
+            Toast.makeText(this, "Ten zwrot jest już w ulubionych.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        saveEntry("favourites", lastSourceText, lastTranslatedText, keepDuplicates = false, fromLanguage = lastSourceLanguage, toLanguage = lastTargetLanguage)
+        Toast.makeText(this, "Zapisano zwrot lokalnie w ulubionych.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun saveEntry(
+        key: String,
+        source: String,
+        translated: String,
+        keepDuplicates: Boolean,
+        fromLanguage: String = sourceLanguage,
+        toLanguage: String = targetLanguage
+    ) {
+        val oldEntries = readEntries(key)
+        val updated = JSONArray()
+        updated.put(JSONObject()
+            .put("source", source)
+            .put("translated", translated)
+            .put("from", fromLanguage)
+            .put("to", toLanguage)
+            .put("time", System.currentTimeMillis()))
+        var copied = 0
+        for (entry in oldEntries) {
+            if (copied >= 99) break
+            if (!keepDuplicates &&
+                entry.optString("source") == source &&
+                entry.optString("translated") == translated &&
+                entry.optString("from") == fromLanguage &&
+                entry.optString("to") == toLanguage) continue
+            updated.put(entry)
+            copied++
+        }
+        storage.edit().putString(key, updated.toString()).apply()
+    }
+
+    private fun readEntries(key: String): List<JSONObject> {
+        return try {
+            val array = JSONArray(storage.getString(key, "[]") ?: "[]")
+            (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun showSavedEntries(key: String, title: String) {
+        val entries = readEntries(key)
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "Brak zapisanych pozycji.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = entries.map { entry ->
+            val source = entry.optString("source")
+            val translated = entry.optString("translated")
+            "${source.take(55)}  →  ${translated.take(55)}"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(labels) { _, index ->
+                val selected = entries[index]
+                lastSourceText = selected.optString("source")
+                lastTranslatedText = selected.optString("translated")
+                sourceLanguage = selected.optString("from", TranslateLanguage.POLISH)
+                targetLanguage = selected.optString("to", TranslateLanguage.ENGLISH)
+                persistSettings()
+                lastSourceLanguage = sourceLanguage
+                lastTargetLanguage = targetLanguage
+                input.setText(lastSourceText)
+                result.text = lastTranslatedText
+                directionButton.text = directionLabel()
+                createTranslator()
+                status.text = "Wczytano zapisany zwrot. Możesz go ponownie przetłumaczyć."
+            }
+            .setNegativeButton("ZAMKNIJ", null)
+            .show()
+    }
+
+    private fun clearHistory() {
+        if (readEntries("history").isEmpty()) {
+            Toast.makeText(this, "Historia jest już pusta.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Wyczyścić historię?")
+            .setMessage("Usunięte zostaną zapisane tłumaczenia. Ulubione zwroty pozostaną bez zmian.")
+            .setNegativeButton("ANULUJ", null)
+            .setPositiveButton("WYCZYŚĆ") { _, _ ->
+                storage.edit().remove("history").apply()
+                Toast.makeText(this, "Historia została wyczyszczona.", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun showFailure(message: String, error: Exception) {
+        status.text = message
+        result.text = "Błąd: ${error.localizedMessage ?: "nieznany błąd"}"
+        translateButton.isEnabled = true
+        translateButton.text = "TŁUMACZ"
+    }
+
+    private fun selectLanguages() {
+        val labels = supportedLanguages.map { languageName(it) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Wybierz język, w którym wpisujesz lub mówisz")
+            .setItems(labels) { _, sourceIndex ->
+                val selectedSource = supportedLanguages[sourceIndex]
+                val targetLanguages = supportedLanguages.filter { it != selectedSource }
+                val targetLabels = targetLanguages.map { languageName(it) }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Wybierz język tłumaczenia")
+                    .setItems(targetLabels) { _, targetIndex ->
+                        sourceLanguage = selectedSource
+                        targetLanguage = targetLanguages[targetIndex]
+                        persistSettings()
+                        lastSourceText = ""
+                        lastTranslatedText = ""
+                        result.text = "Tutaj pojawi się tłumaczenie."
+                        directionButton.text = directionLabel()
+                        createTranslator()
+                        status.text = "Wybrano parę ${languageName(sourceLanguage)} → ${languageName(targetLanguage)}. Model zostanie pobrany przy pierwszym tłumaczeniu przez Wi-Fi."
+                    }
+                    .setNegativeButton("ANULUJ", null)
+                    .show()
+            }
+            .setNegativeButton("ANULUJ", null)
+            .show()
+    }
+
+    private fun showLanguagePacks() {
+        status.text = "Sprawdzam dostępność modeli językowych…"
+        val manager = RemoteModelManager.getInstance()
+        val states = mutableMapOf<String, Boolean>()
+        val languagesToCheck = supportedLanguages
+        fun checkNext(index: Int) {
+            if (index >= languagesToCheck.size) {
+                val labels = supportedLanguages.map { language ->
+                    val state = if (states[language] == true) "pobrany" else "niepobrany"
+                    "${languageName(language)} — $state"
+                }.toTypedArray()
+                status.text = "Stan pakietów językowych sprawdzony."
+                AlertDialog.Builder(this)
+                    .setTitle("Pakiety tłumaczeń na urządzeniu")
+                    .setItems(labels) { _, selected ->
+                        manageLanguagePack(supportedLanguages[selected])
+                    }
+                    .setNegativeButton("ZAMKNIJ", null)
+                    .show()
+                return
+            }
+            val language = languagesToCheck[index]
+            val model = TranslateRemoteModel.Builder(language).build()
+            manager.isModelDownloaded(model)
+                .addOnSuccessListener { downloaded ->
+                    states[language] = downloaded
+                    checkNext(index + 1)
+                }
+                .addOnFailureListener { error ->
+                    status.text = "Nie udało się sprawdzić modelu ${languageName(language)}: ${error.localizedMessage ?: "błąd"}"
+                }
+        }
+        checkNext(0)
+    }
+
+    private fun manageLanguagePack(language: String) {
+        val model = TranslateRemoteModel.Builder(language).build()
+        val manager = RemoteModelManager.getInstance()
+        manager.isModelDownloaded(model)
+            .addOnSuccessListener { downloaded ->
+                val message = if (downloaded) {
+                    "Pakiet ${languageName(language)} jest pobrany. Możesz go pozostawić na urządzeniu albo usunąć, aby zwolnić pamięć."
+                } else {
+                    "Pakiet ${languageName(language)} nie jest pobrany. Pobranie wymaga połączenia Wi-Fi."
+                }
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle("Pakiet ${languageName(language)}")
+                    .setMessage(message)
+                if (!downloaded) {
+                    dialog.setPositiveButton("POBIERZ PRZEZ WI-FI") { _, _ ->
+                        status.text = "Pobieram pakiet ${languageName(language)} przez Wi-Fi…"
+                        val conditions = DownloadConditions.Builder().requireWifi().build()
+                        manager.download(model, conditions)
+                            .addOnSuccessListener {
+                                status.text = "Pakiet ${languageName(language)} został pobrany. Możesz tłumaczyć offline."
+                                Toast.makeText(this, "Pakiet językowy gotowy.", Toast.LENGTH_LONG).show()
+                            }
+                            .addOnFailureListener { error ->
+                                status.text = "Pobieranie nie powiodło się: ${error.localizedMessage ?: "błąd"}"
+                            }
+                    }
+                } else {
+                    dialog.setPositiveButton("USUŃ PAKIET") { _, _ ->
+                        if (!translateButton.isEnabled) {
+                            Toast.makeText(this, "Poczekaj na zakończenie tłumaczenia.", Toast.LENGTH_SHORT).show()
+                            return@setPositiveButton
+                        }
+                        val activePairUsesLanguage = sourceLanguage == language || targetLanguage == language
+                        if (activePairUsesLanguage) {
+                            translator?.close()
+                            translator = null
+                        }
+                        status.text = "Usuwam pakiet ${languageName(language)}…"
+                        manager.deleteDownloadedModel(model)
+                            .addOnSuccessListener {
+                                if (activePairUsesLanguage) createTranslator()
+                                status.text = "Pakiet ${languageName(language)} usunięty z urządzenia."
+                                Toast.makeText(this, "Pakiet językowy usunięty.", Toast.LENGTH_LONG).show()
+                            }
+                            .addOnFailureListener { error ->
+                                if (activePairUsesLanguage) createTranslator()
+                                status.text = "Nie udało się usunąć pakietu: ${error.localizedMessage ?: "błąd"}"
+                            }
+                    }
+                }
+                dialog.setNegativeButton("ANULUJ", null).show()
+            }
+            .addOnFailureListener { error ->
+                status.text = "Nie można sprawdzić pakietu: ${error.localizedMessage ?: "błąd"}"
+            }
+    }
+
+    private fun speechLanguageTag(language: String): String = when (language) {
+        TranslateLanguage.POLISH -> "pl-PL"
+        TranslateLanguage.ENGLISH -> "en-US"
+        TranslateLanguage.GERMAN -> "de-DE"
+        else -> "pl-PL"
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun directionLabel(): String =
+        "${languageName(sourceLanguage)}  ⇄  ${languageName(targetLanguage)}  •  ZMIEŃ KIERUNEK"
+
+    private fun languageName(language: String): String = when (language) {
+        TranslateLanguage.POLISH -> "POLSKI"
+        TranslateLanguage.ENGLISH -> "ANGIELSKI"
+        TranslateLanguage.GERMAN -> "NIEMIECKI"
+        else -> language.uppercase()
+    }
+
+    override fun onDestroy() {
+        translator?.close()
+        translator = null
+        textRecognizer?.close()
+        textRecognizer = null
+        textToSpeech?.stop()
+        textToSpeech?.shutdown()
+        textToSpeech = null
+        speechRecognizer?.cancel()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        super.onDestroy()
+    }
+}

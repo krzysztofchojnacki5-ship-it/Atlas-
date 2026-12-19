@@ -1,7 +1,11 @@
 name: Android APK
+
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 on:
   push:
-    branches: [main]
+    branches: [main, feature/atlas-translator-standalone]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -19,12 +23,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - name: Upload APK
+      - name: Build ATLAS workbench debug APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Build standalone ATLAS Translator debug APK
+        run: gradle --no-daemon :translator:assembleDebug
+      - name: Upload ATLAS workbench APK
         uses: actions/upload-artifact@v4
         with:
-          name: ATLAS-debug-apk
+          name: ATLAS-workbench-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload standalone ATLAS Translator APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATLAS-Translator-debug-apk
+          path: translator/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
