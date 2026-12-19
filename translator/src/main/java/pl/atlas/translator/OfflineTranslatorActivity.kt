@@ -410,7 +410,8 @@ class OfflineTranslatorActivity : Activity() {
 
         section("NARZĘDZIA I ZAPISANE TŁUMACZENIA")
         val toolsCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        toolsCard.addView(actionButton("PAKIETY JĘZYKOWE — ZARZĄDZAJ") { showLanguagePacks() })
+        languagePacksButton = actionButton("PAKIETY JĘZYKOWE — ZARZĄDZAJ") { showLanguagePacks() }
+        toolsCard.addView(languagePacksButton)
         addGap(5)
         toolsCard.addView(actionButton("POBIERZ / ZARZĄDZAJ MODELEM VOSK") { showSpeechLanguagePacks() })
         addGap(5)
@@ -797,9 +798,14 @@ class OfflineTranslatorActivity : Activity() {
             Toast.makeText(this, "Wpisz tekst do tłumaczenia.", Toast.LENGTH_SHORT).show()
             return
         }
-        val activeTranslator = translator ?: run {
-            createTranslator()
-            translator ?: return
+        val activeTranslator = try {
+            translator ?: run {
+                createTranslator()
+                translator ?: throw IllegalStateException("Silnik tłumaczenia nie został zainicjalizowany")
+            }
+        } catch (error: Exception) {
+            showFailure("Nie można uruchomić tłumacza", error)
+            return
         }
         val requestSourceLanguage = sourceLanguage
         val requestTargetLanguage = targetLanguage
@@ -809,9 +815,10 @@ class OfflineTranslatorActivity : Activity() {
         setTranslationControlsEnabled(false)
         translateButton.text = "PRZYGOTOWUJĘ MODEL…"
         status.text = "Sprawdzam model. Pierwsze pobranie wymaga internetu."
-        val conditions = DownloadConditions.Builder().build()
-        activeTranslator.downloadModelIfNeeded(conditions)
-            .addOnSuccessListener {
+        try {
+            val conditions = DownloadConditions.Builder().build()
+            activeTranslator.downloadModelIfNeeded(conditions)
+                .addOnSuccessListener {
                 status.text = "Model gotowy. Tłumaczenie lokalne…"
                 translateButton.text = "TŁUMACZĘ…"
                 activeTranslator.translate(textToTranslate)
@@ -850,9 +857,12 @@ class OfflineTranslatorActivity : Activity() {
                         showFailure("Nie udało się przetłumaczyć tekstu", error)
                     }
             }
-            .addOnFailureListener { error ->
-                showFailure("Nie można pobrać modelu. Po pobraniu model działa offline. Sprawdź Wi-Fi i usługi Google Play.", error)
-            }
+                .addOnFailureListener { error ->
+                    showFailure("Nie można pobrać modelu. Po pobraniu model działa offline. Sprawdź Wi-Fi i usługi Google Play.", error)
+                }
+        } catch (error: Exception) {
+            showFailure("Błąd uruchamiania tłumaczenia", error)
+        }
     }
 
     private fun saveFavourite() {
